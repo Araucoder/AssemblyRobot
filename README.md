@@ -84,6 +84,10 @@ ros2 launch <robot>_description gazebo.launch.py
 
 Para mover el robot en Gazebo Sim hacen falta `gz_ros2_control` y `ros2_controllers`
 (`sudo apt install ros-$ROS_DISTRO-gz-ros2-control ros-$ROS_DISTRO-ros2-controllers`).
+Si el nombre del robot termina en `robot`, el paquete se llama `<robot>_model`: el gestor de
+controladores de ROS 2 falla con rutas que contienen `robot_description`. Por lo mismo, evita ese
+texto en el nombre de tu workspace.
+
 Los controladores se generan para el robot sin prefijo. Si usas `prefix` en el Xacro, añade el mismo
 prefijo a los nombres de `config/controllers.yaml`.
 

@@ -12,7 +12,16 @@ from .UtilsRobot import RobotError, sanitizeName
 
 
 def packageName(robotName):
-    return sanitizeName(robotName, "robot") + "_description"
+    """Nombre del paquete: <robot>_description, salvo si contiene «robot_description».
+
+    controller_manager descarta los argumentos que contienen ese texto, incluida la ruta de
+    controllers.yaml dentro del paquete, y entonces no carga ningún controlador en Gazebo.
+    """
+    name = sanitizeName(robotName, "robot")
+    package = name + "_description"
+    if "robot_description" in package:
+        package = name.replace("robot_description", "robot") + "_model"
+    return package
 
 
 def _writeText(folder, path, text, written):

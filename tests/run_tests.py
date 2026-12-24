@@ -17,7 +17,18 @@ sys.path[:0] = [HERE, ROOT]
 
 import freecad  # noqa: E402
 
-freecad.__path__.insert(0, os.path.join(ROOT, "freecad"))
+# Se prueba siempre esta copia, aunque haya otra versión instalada como addon.
+freecad.__path__ = [os.path.join(ROOT, "freecad"), *freecad.__path__]
+for module in [m for m in sys.modules if m.startswith("freecad.assemblyrobot")]:
+    del sys.modules[module]
+if hasattr(freecad, "assemblyrobot"):
+    del freecad.assemblyrobot
+
+import freecad.assemblyrobot  # noqa: E402
+
+if not os.path.samefile(os.path.dirname(freecad.assemblyrobot.__file__),
+                        os.path.join(ROOT, "freecad", "assemblyrobot")):  # fmt: skip
+    raise RuntimeError("se está probando otra copia de AssemblyRobot")
 
 
 def run():

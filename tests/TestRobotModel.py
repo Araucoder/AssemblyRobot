@@ -325,6 +325,12 @@ class TestMassAndExport(Base):
         for link in model.links:
             self.assertSamePose(poses[link.name], expected[link], link.name)
 
+    def test_package_name_avoids_robot_description(self):
+        self.assertEqual(ExportPackage.packageName("Brazo"), "brazo_description")
+        for name in ("robot", "Brazo Robot", "robot_description", "mi robot description 2"):
+            self.assertNotIn("robot_description", ExportPackage.packageName(name))
+        self.assertEqual(ExportPackage.packageName("Brazo Robot"), "brazo_robot_model")
+
     def test_rpy_round_trip(self):
         for rotation in (Rot(V(1, 2, 3), 77), Rot(V(0, 1, 0), 90), Rot(V(0, 1, 0), -90), Rot()):
             r, p, y = (math.degrees(v) for v in ExportURDF.rpy(rotation))

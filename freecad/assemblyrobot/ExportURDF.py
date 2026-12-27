@@ -6,6 +6,8 @@ import xml.etree.ElementTree as ET
 
 import FreeCAD as App
 
+from . import RobotItems
+
 XACRO_URI = "http://www.ros.org/wiki/xacro"
 
 GAZEBO_NONE = "none"
@@ -24,6 +26,12 @@ _CONTROL = {
         "name": "gazebo_ros2_control",
     },
 }
+
+
+DRIVE_CONTROLLER = "diff_drive_controller"
+FOOTPRINT = "base_footprint"
+# Cámaras de ROS: Z hacia delante, X a la derecha e Y hacia abajo.
+OPTICAL_RPY = "-1.57079633 0 -1.57079633"
 
 
 class ExportOptions:
@@ -82,6 +90,21 @@ def linkBox(link):
     return box
 
 
+def sphereRadius(shape):
+    """Radio de una esfera completa, o None si la pieza tiene otra forma."""
+    surfaces = [face.Surface for face in shape.Faces]
+    if len(shape.Solids) != 1 or any(s.TypeId != "Part::GeomSphere" for s in surfaces):
+        return None
+    radius = surfaces[0].Radius
+    full = 4.0 / 3.0 * math.pi * radius**3
+    return radius if abs(shape.Volume - full) < full * 1e-3 else None
+
+
+def usesCollisionMesh(model, options, link):
+    isWheel = model.drive is not None and link in model.drive.wheels
+    return options.collision == "mesh" and link.friction is None and not isWheel
+
+
 def materialName(color):
     return "color_" + "_".join(str(int(round(c * 255))) for c in color)
 
@@ -129,7 +152,19 @@ class UrdfBuilder:
             material = ET.SubElement(visual, "material", name=materialName(color))
             ET.SubElement(material, "color", rgba=vec(color))
 
-        if self.options.collision == "mesh":
+        drive = self.model.drive
+        if drive and link in drive.wheels and self.options.collision != "none":
+            # Una malla rueda a saltos sobre el suelo: las ruedas motrices usan un cilindro.
+            placement, radius, width = drive.wheels[link]
+            collision = ET.SubElement(element, "collision")
+            _origin(collision, link.frame.inverse() * placement)
+            geometry = ET.SubElement(collision, "geometry")
+            size = {"radius": num(radius / 1000), "length": num(width / 1000)}
+            ET.SubElement(geometry, "cylinder", size)
+        elif link.friction is not None and self.options.collision != "none":
+            for leaf in link.leaves:
+                self._primitive(element, leaf.shape, link)
+        elif self.options.collision == "mesh":
             collision = ET.SubElement(element, "collision")
             _origin(collision, App.Placement())
             self._mesh(collision, files["collision"])
@@ -141,6 +176,25 @@ class UrdfBuilder:
             size = (box.XLength / 1000, box.YLength / 1000, box.ZLength / 1000)
             ET.SubElement(geometry, "box", size=vec(size))
         return element
+
+    def _primitive(self, parent, shape, link):
+        """Colisión con una esfera, si la pieza lo es, o con su caja envolvente.
+
+        Gazebo no aplica la fricción a las mallas, así que una rueda loca frenaría al robot.
+        """
+        shape = shape.copy()
+        shape.Placement = link.frame.inverse() * shape.Placement
+        collision = ET.SubElement(parent, "collision")
+        radius = sphereRadius(shape)
+        box = shape.optimalBoundingBox(False)
+        center = shape.CenterOfMass if radius else box.Center
+        _origin(collision, App.Placement(center, App.Rotation()))
+        geometry = ET.SubElement(collision, "geometry")
+        if radius:
+            ET.SubElement(geometry, "sphere", radius=num(radius / 1000))
+        else:
+            size = (box.XLength / 1000, box.YLength / 1000, box.ZLength / 1000)
+            ET.SubElement(geometry, "box", size=vec(size))
 
     def _mesh(self, parent, path):
         geometry = ET.SubElement(parent, "geometry")
@@ -189,6 +243,85 @@ class UrdfBuilder:
         ET.SubElement(joint, "parent", link="world")
         ET.SubElement(joint, "child", link=self.name(self.model.base.name))
 
+    # -- marcos y sensores --------------------------------------------------------------------
+
+    def _addFixed(self, parent, name, parentLink, childLink, placement=None, angles=None):
+        if childLink != self._baseName:
+            ET.SubElement(parent, "link", name=childLink)
+        joint = ET.SubElement(parent, "joint", name=name, type="fixed")
+        if placement is not None:
+            _origin(joint, placement)
+        else:
+            ET.SubElement(joint, "origin", xyz="0 0 0", rpy=angles)
+        ET.SubElement(joint, "parent", link=parentLink)
+        ET.SubElement(joint, "child", link=childLink)
+
+    def addFootprint(self, parent):
+        """Raíz del robot móvil: en el suelo, bajo el centro del eje de las ruedas."""
+        root = self.name(FOOTPRINT)
+        ET.SubElement(parent, "link", name=root)
+        placement = self.model.drive.footprint.inverse() * self.model.base.frame
+        self._addFixed(parent, self.name("base_joint"), root, self._baseName, placement)
+
+    @property
+    def _baseName(self):
+        return self.name(self.model.base.name)
+
+    def addFrames(self, parent):
+        for frame in self.model.frames:
+            name = self.name(frame.name)
+            placement = frame.link.frame.inverse() * frame.placement
+            self._addFixed(parent, name + "_joint", self.name(frame.link.name), name, placement)
+            if frame.hasOpticalFrame:
+                optical = self.name(frame.opticalName)
+                self._addFixed(parent, optical + "_joint", name, optical, angles=OPTICAL_RPY)
+
+    def addSensors(self, parent):
+        for frame in simulatedSensors(self.model, self.options):
+            item, name = frame.item, self.name(frame.name)
+            element = ET.SubElement(parent, "gazebo", reference=name)
+            kind = _GZ_SENSORS[frame.kind]
+            sensor = ET.SubElement(element, "sensor", name=name, type=kind)
+
+            def add(where, tag, value):
+                ET.SubElement(where, tag).text = value if isinstance(value, str) else num(value)
+
+            add(sensor, "always_on", "true")
+            add(sensor, "update_rate", item.UpdateRate)
+            add(sensor, "topic", item.Topic.strip("/ "))
+            add(sensor, "gz_frame_id", name)
+            if frame.kind == RobotItems.IMU:
+                continue
+            add(sensor, "visualize", "true")
+            lidar = frame.kind == RobotItems.LIDAR
+            body = ET.SubElement(sensor, "lidar" if lidar else "camera")
+            if lidar:
+                scan = ET.SubElement(ET.SubElement(body, "scan"), "horizontal")
+                add(scan, "samples", item.Samples)
+                add(scan, "resolution", 1)
+                add(scan, "min_angle", math.radians(item.MinAngle.Value))
+                add(scan, "max_angle", math.radians(item.MaxAngle.Value))
+                limits = ET.SubElement(body, "range")
+                add(limits, "min", item.MinRange.Value / 1000)
+                add(limits, "max", item.MaxRange.Value / 1000)
+                add(limits, "resolution", 0.01)
+                noise = ET.SubElement(body, "noise")
+                add(noise, "type", "gaussian")
+                add(noise, "mean", 0)
+                add(noise, "stddev", item.Noise.Value / 1000)
+            else:
+                add(body, "horizontal_fov", math.radians(item.HorizontalFov.Value))
+                image = ET.SubElement(body, "image")
+                add(image, "width", item.ImageWidth)
+                add(image, "height", item.ImageHeight)
+                clip = ET.SubElement(body, "clip")
+                add(clip, "near", item.MinRange.Value / 1000)
+                add(clip, "far", item.MaxRange.Value / 1000)
+                if frame.kind == RobotItems.CAMERA:
+                    # La de profundidad no lo lleva: Gazebo etiquetaría con él la nube de
+                    # puntos, cuyas coordenadas van en el marco normal (X hacia delante).
+                    add(body, "optical_frame_id", self.name(frame.opticalName))
+
     # -- Gazebo y ros2_control ----------------------------------------------------------------
 
     def addGazeboLinks(self, parent):
@@ -196,8 +329,9 @@ class UrdfBuilder:
             if link.dummy:
                 continue
             element = ET.SubElement(parent, "gazebo", reference=self.name(link.name))
-            ET.SubElement(element, "mu1").text = num(self.options.friction)
-            ET.SubElement(element, "mu2").text = num(self.options.friction)
+            friction = self.options.friction if link.friction is None else link.friction
+            ET.SubElement(element, "mu1").text = num(friction)
+            ET.SubElement(element, "mu2").text = num(friction)
             tag = "selfCollide" if self.options.gazebo == GAZEBO_CLASSIC else "self_collide"
             ET.SubElement(element, tag).text = "true" if self.options.selfCollide else "false"
 
@@ -209,6 +343,11 @@ class UrdfBuilder:
         )
         path = f"$(find {self.options.package})/config/controllers.yaml"
         ET.SubElement(plugin, "parameters").text = path
+        if self.model.drive:
+            ros = ET.SubElement(plugin, "ros")
+            for topic in ("cmd_vel", "odom"):
+                remap = f"/{DRIVE_CONTROLLER}/{topic}:=/{topic}"
+                ET.SubElement(ros, "remapping").text = remap
 
     def addRos2Control(self, parent):
         root = ET.SubElement(
@@ -238,6 +377,25 @@ class UrdfBuilder:
             low = -high
         ET.SubElement(command, "param", name="min").text = num(low)
         ET.SubElement(command, "param", name="max").text = num(high)
+
+
+_GZ_SENSORS = {
+    RobotItems.LIDAR: "gpu_lidar",
+    RobotItems.CAMERA: "camera",
+    RobotItems.DEPTH_CAMERA: "rgbd_camera",
+    RobotItems.IMU: "imu",
+}
+
+
+def simulatedSensors(model, options):
+    """Sensores que se simulan. Solo con Gazebo Sim: Classic usa otros plugins."""
+    if options.gazebo != GAZEBO_SIM:
+        return []
+    return [frame for frame in model.frames if frame.isSensor]
+
+
+def isFixedToWorld(model, options):
+    return options.fixToWorld and model.drive is None
 
 
 def mimicFactor(joint):
@@ -272,16 +430,20 @@ def _addRobot(builder, parent):
         builder.addLink(parent, link)
     for joint in builder.model.joints:
         builder.addJoint(parent, joint)
+    if builder.model.drive:
+        builder.addFootprint(parent)
+    builder.addFrames(parent)
 
 
 def makeUrdf(model, options, meshes):
     root = ET.Element("robot", name=model.name)
     builder = UrdfBuilder(model, options, meshes)
-    if options.fixToWorld:
+    if isFixedToWorld(model, options):
         builder.addWorld(root)
     _addRobot(builder, root)
     if options.gazebo != GAZEBO_NONE:
         builder.addGazeboLinks(root)
+        builder.addSensors(root)
         if any(isCommanded(j) for j in model.joints):
             builder.addRos2Control(root)
             builder.addControlPlugin(root)
@@ -329,6 +491,7 @@ def makeXacro(model, options, meshes):
         root = _xacroRoot()
         macro = ET.SubElement(root, _x("macro"), name=f"{name}_gazebo", params="prefix:=''")
         builder.addGazeboLinks(macro)
+        builder.addSensors(macro)
         if any(isCommanded(j) for j in model.joints):
             builder.addRos2Control(macro)
             builder.addControlPlugin(macro)
@@ -339,7 +502,7 @@ def makeXacro(model, options, meshes):
     if hasGazebo:
         ET.SubElement(root, _x("arg"), name="use_gazebo", default="true")
     ET.SubElement(root, _x("include"), filename=f"{find}/{name}_macro.xacro")
-    if options.fixToWorld:
+    if isFixedToWorld(model, options):
         UrdfBuilder(model, options, meshes, prefix="$(arg prefix)").addWorld(root)
     ET.SubElement(root, _x(name), prefix="$(arg prefix)")
     if hasGazebo:

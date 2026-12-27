@@ -9,6 +9,7 @@ la que tiene el ensamblaje al leerlo, así que los límites se desplazan en cons
 """
 
 import math
+import re
 
 import FreeCAD as App
 import Part
@@ -16,11 +17,12 @@ import Part
 import UtilsAssembly
 
 from . import JointRobotProperties as Settings
-from . import MassProperties
+from . import MassProperties, RobotItems
 from .UtilsRobot import RobotError, sanitizeName, uniqueName
 
 COUPLINGS = ("Gears", "Belt", "RackPinion", "Screw")
 DEFAULT_TRAVEL = 1000.0  # mm: recorrido si una corredera no tiene límites
+SLIDING_FRICTION = 0.1  # por encima, un apoyo sin motor frena al robot
 DUMMY_MASS = 1e-3  # kg
 DUMMY_INERTIA = 1.0  # kg*mm^2
 
@@ -57,6 +59,11 @@ class Link:
     @property
     def leaves(self):
         return [leaf for c in self.components for leaf in c.leaves]
+
+    @property
+    def friction(self):
+        """Fricción propia (todas las piezas de un eslabón comparten la misma) o None."""
+        return RobotItems.contactFriction(self.components[0].obj) if self.components else None
 
     def localMass(self):
         """Propiedades de masa en el marco del eslabón."""
@@ -95,6 +102,48 @@ class Joint:
         return self.frame.Rotation.multVec(self.axis)
 
 
+class Frame:
+    """Marco de referencia o sensor: un eslabón sin masa fijo a otro."""
+
+    def __init__(self, name, kind, link, placement, item):
+        self.name = name
+        self.kind = kind
+        self.link = link
+        self.placement = placement  # en el marco del ensamblaje
+        self.item = item
+
+    @property
+    def isSensor(self):
+        return self.kind != RobotItems.FRAME
+
+    @property
+    def hasOpticalFrame(self):
+        return self.kind in (RobotItems.CAMERA, RobotItems.DEPTH_CAMERA)
+
+    @property
+    def opticalName(self):
+        return self.name + "_optical_frame"
+
+
+class Drive:
+    """Tracción diferencial ya medida. Longitudes en mm."""
+
+    def __init__(self, item, left, right):
+        self.item = item
+        self.left = left
+        self.right = right
+        self.radius = 0.0
+        self.separation = 0.0
+        self.footprint = App.Placement()  # suelo bajo el eje, X hacia delante e Y a la izquierda
+        self.maxLinear = item.MaxLinearVelocity
+        self.maxAngular = item.MaxAngularVelocity
+        self.wheels = {}  # eslabón -> Placement del cilindro (Z = eje), radio y ancho
+
+    @property
+    def joints(self):
+        return self.left + self.right
+
+
 class RobotModel:
     def __init__(self, assembly, name):
         self.assembly = assembly
@@ -102,6 +151,9 @@ class RobotModel:
         self.links = []
         self.joints = []
         self.base = None
+        self.frames = []
+        self.drive = None
+        self.linkNames = set()
         self.messages = []  # (nivel, texto) con nivel: error, aviso o info
 
     def log(self, level, text):
@@ -293,13 +345,22 @@ class _Clusters:
         self.parent[self.find(b)] = self.find(a)
 
 
+def _loadComponents(model):
+    components, groups = _findComponents(model.assembly, "")
+    for component in components:
+        _loadLeaves(model, component)
+    return [c for c in components if c.leaves], groups
+
+
+def solidComponents(assembly):
+    """Componentes del ensamblaje que contienen algún sólido."""
+    return _loadComponents(RobotModel(assembly, "robot"))[0]
+
+
 def buildRobot(assembly, name=None, mergeRigid=True, baseObject=None):
     """Lee el ensamblaje y devuelve un RobotModel (sin las masas, ver computeMasses)."""
     model = RobotModel(assembly, sanitizeName(name or assembly.Label, "robot"))
-    components, groups = _findComponents(assembly, "")
-    for component in components:
-        _loadLeaves(model, component)
-    components = [c for c in components if c.leaves]
+    components, groups = _loadComponents(model)
     if not components:
         model.log("error", "El ensamblaje no contiene piezas sólidas.")
         return model
@@ -316,6 +377,8 @@ def buildRobot(assembly, name=None, mergeRigid=True, baseObject=None):
                 grounded.append(byObject[joint.ObjectToGround])
         elif hasattr(joint, "ObjectsToRigidGroup"):
             members = [byObject[o] for o in joint.ObjectsToRigidGroup if o in byObject]
+            # Las piezas con fricción propia van en su eslabón: que no hagan de centro del grupo.
+            members.sort(key=lambda c: RobotItems.contactFriction(c.obj) is not None)
             rigidPairs += [(members[0], m, joint.Label) for m in members[1:]]
         elif hasattr(joint, "JointType"):
             edge = _readEdge(joint, byObject, toLocal)
@@ -351,15 +414,22 @@ def buildRobot(assembly, name=None, mergeRigid=True, baseObject=None):
 
     _buildTree(model, components, base, rigidPairs, edges, mergeRigid)
     _applyCouplings(model, couplings)
+    _readDrive(model)
+    _readFrames(model)
     return model
 
 
 def _buildTree(model, components, base, rigidPairs, edges, mergeRigid):
     clusters = _Clusters(components)
     if mergeRigid:
-        for a, b, _ in rigidPairs:
-            clusters.join(a, b)
         fixed = []
+        for a, b, label in rigidPairs:
+            # Una pieza con otra fricción necesita su propio eslabón para conservarla.
+            same = RobotItems.contactFriction(a.obj) == RobotItems.contactFriction(b.obj)
+            if same:
+                clusters.join(a, b)
+            else:
+                fixed.append((a, b, label))
     else:
         fixed = rigidPairs
 
@@ -368,7 +438,10 @@ def _buildTree(model, components, base, rigidPairs, edges, mergeRigid):
         members.setdefault(clusters.find(component), []).append(component)
     baseKey = clusters.find(base)
 
-    usedLinks, usedJoints = {"world"}, set()
+    usedLinks, usedJoints = model.linkNames, set()
+    usedLinks.add("world")
+    if RobotItems.findDrive(model.assembly) is not None:
+        usedLinks.add("base_footprint")
     linkOf = {}
 
     def makeLink(key, frame, name=None):
@@ -396,6 +469,9 @@ def _buildTree(model, components, base, rigidPairs, edges, mergeRigid):
         neighbours.setdefault(a, []).append((b, edge, False))
         neighbours.setdefault(b, []).append((a, edge, True))
     for a, b, label in fixed:
+        a, b = clusters.find(a), clusters.find(b)
+        if a is b:
+            continue
         neighbours.setdefault(a, []).append((b, label, False))
         neighbours.setdefault(b, []).append((a, label, True))
 
@@ -543,6 +619,159 @@ def _setLimits(model, joint, low, high):
             "aviso", f"«{joint.source.Label}» está ahora mismo fuera de sus límites."
         )
     joint.lower, joint.upper = low, high
+
+
+# ---------------------------------------------------------------------------------------------
+# Tracción, marcos y sensores
+
+
+def _rigidLeaves(model, link):
+    """Sólidos de un eslabón y de los que van fijos a él."""
+    leaves = list(link.leaves)
+    for joint in model.joints:
+        if joint.parent is link and not joint.movable:
+            leaves += _rigidLeaves(model, joint.child)
+    return leaves
+
+
+def _measureWheel(model, joint):
+    """(posición del cilindro que envuelve la rueda con Z en su eje, radio, ancho)."""
+    axis = App.Placement(
+        joint.frame.Base, App.Rotation(App.Vector(0, 0, 1), joint.worldAxis())
+    )
+    box = App.BoundBox()
+    for leaf in _rigidLeaves(model, joint.child):
+        shape = leaf.shape.copy()
+        shape.Placement = axis.inverse() * shape.Placement
+        box.add(shape.optimalBoundingBox(False))
+    radius = max(abs(v) for v in (box.XMin, box.XMax, box.YMin, box.YMax))
+    return axis * App.Placement(App.Vector(0, 0, box.Center.z), App.Rotation()), radius, box.ZLength
+
+
+def _average(vectors):
+    total = App.Vector()
+    for vector in vectors:
+        total += vector
+    return total * (1.0 / len(vectors))
+
+
+def _readDrive(model):
+    item = RobotItems.findDrive(model.assembly)
+    if item is None:
+        return
+    bySource = {j.source: j for j in model.joints if j.source is not None}
+    sides = []
+    for wheels in (item.LeftWheels, item.RightWheels):
+        side = []
+        for source in wheels:
+            joint = bySource.get(source)
+            if joint is None or joint.kind not in ("revolute", "continuous") or joint.mimic:
+                model.log("error", f"«{source.Label}» no puede ser rueda motriz: tiene que ser una "
+                          "unión de giro exportada y que no siga a otra.")  # fmt: skip
+                return
+            side.append(joint)
+        sides.append(side)
+    if not all(sides):
+        model.log("error", "La tracción diferencial necesita al menos una rueda en cada lado.")
+        return
+    if set(sides[0]) & set(sides[1]):
+        model.log("error", "Una misma rueda está en los dos lados de la tracción.")
+        return
+
+    drive = Drive(item, *sides)
+    measures = {joint: _measureWheel(model, joint) for joint in drive.joints}
+    centers = [_average([measures[j][0].Base for j in side]) for side in sides]
+    up = App.Vector(0, 0, 1)
+    left = centers[0] - centers[1]
+    left.z = 0.0
+    if left.Length < 1e-3:
+        model.log("error", "Las ruedas izquierda y derecha están en el mismo sitio.")
+        return
+    left.normalize()
+
+    for joint in drive.joints:
+        direction = joint.worldAxis().dot(left)
+        if abs(direction) < 0.98:
+            model.log("error", f"El eje de la rueda «{joint.source.Label}» no apunta de un lado al "
+                      "otro. El eje Z del ensamblaje tiene que ser la vertical.")  # fmt: skip
+            return
+        if joint.lower is not None:
+            model.log("aviso", f"Se ignoran los límites de la rueda «{joint.source.Label}».")
+        joint.kind, joint.lower, joint.upper = "continuous", None, None
+        if direction < 0:
+            # Giro positivo = avance en todas las ruedas, como pide diff_drive_controller.
+            joint.axis = joint.axis * -1.0
+            for other in model.joints:
+                if other.mimic and other.mimic[0] is joint:
+                    other.mimic = (joint, -other.mimic[1])
+        joint.settings.actuated = True
+        joint.settings.interface = "velocity"
+
+    radii = [measures[j][1] for j in drive.joints]
+    if max(radii) > min(radii) * 1.01:
+        model.log("aviso", "Las ruedas motrices no tienen todas el mismo radio: se usa la media.")
+    drive.radius = item.WheelRadius.Value or sum(radii) / len(radii)
+    drive.separation = item.WheelSeparation.Value or (centers[0] - centers[1]).dot(left)
+    for joint in drive.joints:
+        drive.wheels[joint.child] = measures[joint]
+
+    floor = min(measures[j][0].Base.z - measures[j][1] for j in drive.joints)
+    middle = (centers[0] + centers[1]) * 0.5
+    drive.footprint = App.Placement(
+        App.Vector(middle.x, middle.y, floor), App.Rotation(left.cross(up), left, up, "ZXY")
+    )
+    for link in model.links:
+        for leaf in link.leaves:
+            height = leaf.shape.BoundBox.ZMin - floor
+            if link in drive.wheels or height > 1.0:
+                continue
+            if height < -0.5:
+                model.log("aviso", f"«{leaf.obj.Label}» queda por debajo de las ruedas motrices.")
+            if link.friction is None or link.friction > SLIDING_FRICTION:
+                model.log("aviso", f"«{leaf.obj.Label}» se apoya en el suelo y frenará al robot. "
+                          "Ponle 0.01 en Fricción de piezas.")  # fmt: skip
+
+    reachable = min(j.settings.velocity for j in drive.joints) * drive.radius / 1000.0
+    if drive.maxLinear > reachable * 1.001:
+        model.log(
+            "aviso",
+            f"Las ruedas solo permiten {reachable:.3g} m/s: el avance se limita a ese valor. "
+            "Sube su velocidad en Propiedades de articulaciones si el motor puede más.",
+        )
+        drive.maxLinear = reachable
+    model.drive = drive
+
+
+def _readFrames(model):
+    owner = {c.obj: link for link in model.links for c in link.components}
+    topics = {}
+    for item in RobotItems.frames(model.assembly):
+        link = owner.get(item.Component)
+        if link is None:
+            model.log("aviso", f"«{item.Label}» no está sujeto a ninguna pieza y no se exporta.")
+            continue
+        placement = RobotItems.componentPlacement(model.assembly, item.Component)
+        frame = Frame(
+            uniqueName(item.Label, model.linkNames, "frame"),
+            item.RobotItem,
+            link,
+            placement * item.LocalPlacement,
+            item,
+        )
+        if frame.hasOpticalFrame:
+            model.linkNames.add(frame.opticalName)
+        if frame.isSensor:
+            topic = item.Topic.strip("/ ")
+            if not re.fullmatch(r"[A-Za-z_]\w*(/[A-Za-z_]\w*)*", topic, re.ASCII):
+                model.log("error", f"El tópico «{item.Topic}» de «{item.Label}» no es válido.")
+            elif topic in topics:
+                model.log("error", f"«{item.Label}» y «{topics[topic]}» usan el mismo tópico.")
+            topics[topic] = item.Label
+            if item.UpdateRate <= 0:
+                model.log("error", f"«{item.Label}»: la frecuencia tiene que ser mayor que cero.")
+            if hasattr(item, "MinRange") and item.MinRange.Value >= item.MaxRange.Value:
+                model.log("error", f"«{item.Label}»: la distancia mínima supera a la máxima.")
+        model.frames.append(frame)
 
 
 # ---------------------------------------------------------------------------------------------

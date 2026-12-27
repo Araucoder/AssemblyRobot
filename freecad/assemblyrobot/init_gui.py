@@ -32,6 +32,7 @@ class AssemblyRobotWorkbench(Gui.Workbench):
         from . import CommandAnalyzeRobot  # noqa: F401
         from . import CommandExportRobot  # noqa: F401
         from . import CommandJointProperties  # noqa: F401
+        from . import CommandRobotItems  # noqa: F401
 
         Gui.addLanguagePath(":/translations")
         Gui.addIconPath(":/icons")
@@ -72,6 +73,11 @@ class AssemblyRobotWorkbench(Gui.Workbench):
         ]
         robot = [
             "AssemblyRobot_JointProperties",
+            "AssemblyRobot_DiffDrive",
+            "AssemblyRobot_AddSensor",
+            "AssemblyRobot_AddFrame",
+            "AssemblyRobot_Friction",
+            "Separator",
             "Std_MassProperties",
             "AssemblyRobot_Analyze",
             "Separator",

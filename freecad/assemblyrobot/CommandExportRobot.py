@@ -6,7 +6,7 @@ import os
 import FreeCADGui as Gui
 from PySide import QtCore, QtGui, QtWidgets
 
-from . import ExportPackage, ExportURDF, GuiUtils, RobotModel
+from . import ExportPackage, ExportURDF, GuiUtils, RobotItems, RobotModel
 from .UtilsRobot import RobotError, iconPath, preferences, sanitizeName
 
 GAZEBO = [
@@ -44,8 +44,17 @@ class ExportDialog(QtWidgets.QDialog):
         self.deflection.setValue(pref.GetFloat("LinearDeflection", 0.1))
         form.addRow("Precisión de las mallas", self.deflection)
 
+        self.friction = QtWidgets.QDoubleSpinBox()
+        self.friction.setRange(0.0, 100.0)
+        self.friction.setValue(pref.GetFloat("Friction", 0.8))
+        form.addRow("Fricción general (Gazebo)", self.friction)
+
         self.world = QtWidgets.QCheckBox("Fijar la base al mundo (robot manipulador)")
         self.world.setChecked(pref.GetBool("FixToWorld", True))
+        if RobotItems.findDrive(assembly) is not None:
+            self.world.setText("Fijar la base al mundo (no con ruedas motrices)")
+            self.world.setChecked(False)
+            self.world.setEnabled(False)
         self.merge = QtWidgets.QCheckBox("Fusionar en un eslabón las piezas unidas rígidamente")
         self.merge.setChecked(pref.GetBool("MergeRigid", True))
         self.selfCollide = QtWidgets.QCheckBox("Colisión entre eslabones del propio robot (Gazebo)")
@@ -97,7 +106,9 @@ class ExportDialog(QtWidgets.QDialog):
 
     def _update(self, *_):
         self.target.setText(self.packageFolder())
-        self.selfCollide.setEnabled(self.gazebo.currentData() != ExportURDF.GAZEBO_NONE)
+        hasGazebo = self.gazebo.currentData() != ExportURDF.GAZEBO_NONE
+        self.selfCollide.setEnabled(hasGazebo)
+        self.friction.setEnabled(hasGazebo)
 
     @GuiUtils.guarded
     def accept(self):
@@ -116,7 +127,9 @@ class ExportDialog(QtWidgets.QDialog):
         pref.SetString("Gazebo", self.gazebo.currentData())
         pref.SetString("Collision", self.collision.currentData())
         pref.SetFloat("LinearDeflection", self.deflection.value())
-        pref.SetBool("FixToWorld", self.world.isChecked())
+        if self.world.isEnabled():
+            pref.SetBool("FixToWorld", self.world.isChecked())
+        pref.SetFloat("Friction", self.friction.value())
         pref.SetBool("MergeRigid", self.merge.isChecked())
         pref.SetBool("SelfCollide", self.selfCollide.isChecked())
         pref.SetString("Folder", self.folder.text())
@@ -130,6 +143,7 @@ class ExportDialog(QtWidgets.QDialog):
             linearDeflection=self.deflection.value(),
             fixToWorld=self.world.isChecked(),
             selfCollide=self.selfCollide.isChecked(),
+            friction=self.friction.value(),
         )
 
 

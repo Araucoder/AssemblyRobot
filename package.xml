@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no" ?>
 <package format="1" xmlns="https://wiki.freecad.org/Package_Metadata">
   <name>AssemblyRobot</name>
-  <description>Mesa Assembly con exportación de robots a URDF, Xacro y Gazebo, usando las propiedades de masa de FreeCAD</description>
-  <version>0.1.1</version>
-  <date>2026-12-23</date>
+  <description>Mesa Assembly con exportación de robots a URDF, Xacro y Gazebo, con ruedas motrices y sensores, usando las propiedades de masa de FreeCAD</description>
+  <version>0.2.0</version>
+  <date>2026-12-27</date>
   <license file="LICENSE">LGPL-2.1-or-later</license>
   <icon>freecad/assemblyrobot/resources/icons/AssemblyRobotWorkbench.svg</icon>
   <content>

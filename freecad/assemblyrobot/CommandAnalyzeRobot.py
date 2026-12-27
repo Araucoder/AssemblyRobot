@@ -4,9 +4,9 @@
 import math
 
 import FreeCADGui as Gui
-from PySide import QtWidgets
+from PySide import QtCore, QtWidgets
 
-from . import GuiUtils, RobotModel
+from . import GuiUtils, RobotItems, RobotModel
 from .UtilsRobot import iconPath, preferences
 
 
@@ -25,6 +25,15 @@ class AnalyzeDialog(QtWidgets.QDialog):
         layout.addWidget(tabs)
         tabs.addTab(self._links(model), "Eslabones")
         tabs.addTab(self._joints(model), "Articulaciones")
+        if model.frames:
+            tabs.addTab(self._frames(model), "Marcos y sensores")
+        if model.drive:
+            from .CommandRobotItems import driveSummary
+
+            text = QtWidgets.QLabel(driveSummary(model.drive))
+            text.setMargin(12)
+            text.setAlignment(QtCore.Qt.AlignTop | QtCore.Qt.AlignLeft)
+            tabs.addTab(text, "Tracción")
         warnings = sum(level != "info" for level, _ in model.messages)
         tabs.addTab(GuiUtils.messageList(model.messages), f"Avisos ({warnings})")
 
@@ -62,6 +71,21 @@ class AnalyzeDialog(QtWidgets.QDialog):
             "Ixx; Iyy; Izz (kg·m²)", "Ixy; Ixz; Iyz (kg·m²)", "Origen",
         ]  # fmt: skip
         return GuiUtils.makeTable(headers, rows)
+
+    def _frames(self, model):
+        rows = []
+        for frame in model.frames:
+            place = frame.link.frame.inverse() * frame.placement
+            rows.append(
+                [
+                    frame.name,
+                    RobotItems.KIND_LABELS[frame.kind],
+                    frame.link.name,
+                    formatValues([v / 1000 for v in place.Base], 1.0, 5),
+                    getattr(frame.item, "Topic", ""),
+                ]
+            )
+        return GuiUtils.makeTable(["Marco", "Tipo", "Sujeto a", "Posición (m)", "Tópico"], rows)
 
     def _joints(self, model):
         rows = []

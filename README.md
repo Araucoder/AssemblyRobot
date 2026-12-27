@@ -9,6 +9,10 @@ llevar el ensamblaje a ROS 2 y Gazebo.
 | Comando | Qué hace |
 | --- | --- |
 | Propiedades de articulaciones | Límites, esfuerzo, velocidad, amortiguamiento, fricción, motor e interfaz de mando de cada unión |
+| Tracción diferencial | Elige las ruedas motrices de cada lado para mover el robot con `/cmd_vel` |
+| Añadir sensor | LiDAR 2D, cámara, cámara de profundidad o IMU sobre la cara, arista o vértice seleccionado |
+| Añadir marco | Marco con nombre, como `tool0`, sobre lo seleccionado |
+| Fricción de piezas | Fricción propia de una pieza en Gazebo, por ejemplo baja en una rueda loca |
 | Analizar robot | Masa, centro de gravedad e inercia de cada eslabón, tipo y límites de cada articulación, y avisos |
 | Exportar a URDF | Paquete de ROS 2 con un único archivo `.urdf` |
 | Exportar a Xacro | Paquete de ROS 2 con macros, prefijo y parámetros |
@@ -55,6 +59,37 @@ La posición cero del robot es la que tiene el ensamblaje al exportar.
 
 URDF no admite lazos cerrados: la unión que cierra uno se ignora y aparece en los avisos.
 
+### Robots móviles
+
+1. El eje Z del ensamblaje es la vertical. Fija a tierra el chasis y une cada rueda con una unión de
+   giro.
+2. En *Propiedades de articulaciones*, pon la velocidad real de los motores de las ruedas.
+3. En *Tracción diferencial*, indica qué ruedas van a la izquierda y cuáles a la derecha, mirando
+   hacia donde avanza el robot. El radio y la separación se miden en el modelo.
+4. En *Fricción de piezas*, pon 0.01 a la rueda loca o al apoyo.
+
+La raíz del robot pasa a ser `base_footprint`, en el suelo y bajo el centro del eje de las ruedas.
+Las ruedas motrices usan un cilindro como colisión, y el sentido de giro de sus articulaciones se
+ajusta para que positivo sea avanzar.
+
+Gazebo no aplica la fricción a las mallas. Por eso las piezas con fricción propia se exportan con
+una esfera, si lo son, o con su caja envolvente.
+
+### Sensores
+
+Se simulan en Gazebo Sim, en un mundo con paredes para que tengan algo que detectar. Su eje X es el
+frente y el Z va hacia arriba. Las cámaras llevan además un marco `<nombre>_optical_frame`.
+
+| Sensor | Tópicos por defecto |
+| --- | --- |
+| LiDAR 2D | `/scan` |
+| Cámara | `/camera/image_raw`, `/camera/camera_info` |
+| Cámara de profundidad | `/depth_camera/image`, `/depth_image`, `/camera_info`, `/points` |
+| IMU | `/imu` |
+
+En la cámara de profundidad todos los tópicos usan el marco del sensor, no el óptico, porque es el
+que corresponde a la nube de puntos de Gazebo.
+
 ### Propiedades de masa
 
 Los valores se obtienen con `Std_MassProperties`, eslabón a eslabón y sin redondear, y se comparan
@@ -71,7 +106,8 @@ A cada sólido se le pasa su ruta completa porque `Std_MassProperties` cuenta un
   urdf/        robot en URDF o Xacro
   meshes/      STL visuales (uno por color) y de colisión
   launch/      display.launch.py y, con Gazebo, gazebo.launch.py
-  config/      controladores de ros2_control
+  config/      controladores de ros2_control y puente de los sensores
+  worlds/      mundo para probar los sensores
   rviz/
 ```
 
@@ -80,6 +116,13 @@ colcon build --packages-select <robot>_description
 source install/setup.bash
 ros2 launch <robot>_description display.launch.py
 ros2 launch <robot>_description gazebo.launch.py
+```
+
+Opciones de `gazebo.launch.py`: `rviz:=true` abre RViz con los sensores y `world:=<archivo>` cambia
+el mundo. Un robot con ruedas se conduce con el teclado así:
+
+```bash
+ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -p stamped:=true
 ```
 
 Para mover el robot en Gazebo Sim hacen falta `gz_ros2_control` y `ros2_controllers`

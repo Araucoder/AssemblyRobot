@@ -8,6 +8,7 @@ import MeshPart
 import Part
 
 from . import ExportURDF as Urdf
+from . import SimulationFiles
 from .UtilsRobot import RobotError, sanitizeName
 
 
@@ -61,6 +62,7 @@ def exportPackage(model, options, destination, progress=None):
         raise RobotError("Faltan las propiedades de masa de algún eslabón.")
     if not options.package:
         options.package = packageName(model.name)
+    _checkOptions(model, options)
     folder = os.path.join(destination, options.package)
     written, meshes = [], {}
 
@@ -78,7 +80,7 @@ def exportPackage(model, options, destination, progress=None):
             _writeMesh(folder, path, leaves, link.frame, options, written)
             visual.append((path, color))
         meshes[link] = {"visual": visual, "collision": None}
-        if options.collision == "mesh":
+        if Urdf.usesCollisionMesh(model, options, link):
             path = f"collision/{link.name}.stl"
             _writeMesh(folder, path, link.leaves, link.frame, options, written)
             meshes[link]["collision"] = path
@@ -92,21 +94,32 @@ def exportPackage(model, options, destination, progress=None):
         _writeText(folder, "urdf/" + main, Urdf.makeUrdf(model, options, meshes), written)
 
     commanded = [j for j in model.joints if Urdf.isCommanded(j)]
+    sensors = Urdf.simulatedSensors(model, options)
     hasGazebo = options.gazebo != Urdf.GAZEBO_NONE
     folders = ["launch", "meshes", "rviz", "urdf"]
-    _writeText(folder, "rviz/display.rviz", _rviz(model, options), written)
+    frame = "world" if Urdf.isFixedToWorld(model, options) else model.base.name
+    frame = Urdf.FOOTPRINT if model.drive else frame
+    _writeText(folder, "rviz/display.rviz", SimulationFiles.rviz(frame, []), written)
     _writeText(folder, "launch/display.launch.py", _displayLaunch(options, main), written)
     if hasGazebo:
-        controllers = _controllers(commanded)
-        if commanded:
+        controllers = _controllers(model)
+        if commanded or sensors:
             folders.append("config")
+        if commanded:
             _writeText(
-                folder, "config/controllers.yaml", _controllersYaml(controllers), written
+                folder, "config/controllers.yaml", _controllersYaml(model, controllers), written
             )
+        if sensors:
+            folders.append("worlds")
+            bridge = SimulationFiles.bridgeYaml(sensors)
+            _writeText(folder, "config/bridge.yaml", bridge, written)
+            _writeText(folder, "worlds/sensors.sdf", SimulationFiles.WORLD, written)
+        frame = "odom" if model.drive else frame
+        _writeText(folder, "rviz/gazebo.rviz", SimulationFiles.rviz(frame, sensors), written)
         _writeText(
             folder,
             "launch/gazebo.launch.py",
-            _gazeboLaunch(model, options, main, list(controllers) if commanded else []),
+            _gazeboLaunch(model, options, main, _controllerNames(model, controllers)),
             written,
         )
     _writeText(folder, "package.xml", _packageXml(model, options, bool(commanded)), written)
@@ -126,8 +139,24 @@ _CONTROLLERS = {
 }  # fmt: skip
 
 
-def _controllers(joints):
+def _checkOptions(model, options):
+    if model.drive and options.collision == "none" and options.gazebo != Urdf.GAZEBO_NONE:
+        raise RobotError("Un robot con ruedas necesita colisiones para apoyarse en el suelo.")
+    if options.gazebo == Urdf.GAZEBO_CLASSIC and any(f.isSensor for f in model.frames):
+        model.log(
+            "aviso",
+            "Los sensores solo se simulan en Gazebo Sim: para Classic se exportan sus marcos.",
+        )
+
+
+def _controllerNames(model, controllers):
+    return list(controllers) + ([Urdf.DRIVE_CONTROLLER] if model.drive else [])
+
+
+def _controllers(model):
     """{nombre: (tipo, interfaz, uniones)}, un controlador por interfaz de mando."""
+    wheels = model.drive.joints if model.drive else []
+    joints = [j for j in model.joints if Urdf.isCommanded(j) and j not in wheels]
     result = {}
     for interface, (name, kind) in _CONTROLLERS.items():
         names = [j.name for j in joints if j.settings.interface == interface]
@@ -136,7 +165,7 @@ def _controllers(joints):
     return result
 
 
-def _controllersYaml(controllers):
+def _controllersYaml(model, controllers):
     lines = [
         "controller_manager:",
         "  ros__parameters:",
@@ -146,6 +175,10 @@ def _controllersYaml(controllers):
     ]
     for name, (kind, _, _) in controllers.items():
         lines += [f"    {name}:", f"      type: {kind}"]
+    if model.drive:
+        kind = "diff_drive_controller/DiffDriveController"
+        lines += [f"    {Urdf.DRIVE_CONTROLLER}:", f"      type: {kind}"]
+        lines += ["", *SimulationFiles.driveYaml(model.drive)]
     for name, (_, interface, joints) in controllers.items():
         lines += ["", f"{name}:", "  ros__parameters:", "    joints:"]
         lines += [f"      - {joint}" for joint in joints]
@@ -171,10 +204,10 @@ def _packageXml(model, options, control):
         depends += ["gazebo_ros"] + (["gazebo_ros2_control"] if control else [])
     if options.gazebo != Urdf.GAZEBO_NONE and control:
         depends += ["controller_manager", "joint_state_broadcaster"]
-        for _, (kind, _, _) in _controllers(
-            [j for j in model.joints if Urdf.isCommanded(j)]
-        ).items():
+        for kind, _, _ in _controllers(model).values():
             depends.append(kind.split("/")[0])
+        if model.drive:
+            depends.append("diff_drive_controller")
     items = "\n".join(f"  <exec_depend>{d}</exec_depend>" for d in sorted(set(depends)))
     return f"""<?xml version="1.0"?>
 <package format="3">
@@ -247,17 +280,27 @@ def generate_launch_description():
 
 def _gazeboLaunch(model, options, main, controllers):
     sim = options.gazebo == Urdf.GAZEBO_SIM
-    height = "0.0" if options.fixToWorld else "0.1"
+    height = "0.0" if Urdf.isFixedToWorld(model, options) else "0.01" if model.drive else "0.1"
+    sensors = Urdf.simulatedSensors(model, options)
     if sim:
         variable, simPackage, simLaunch = "GZ_SIM_RESOURCE_PATH", "ros_gz_sim", "gz_sim.launch.py"
-        arguments = 'launch_arguments={"gz_args": "-r empty.sdf"}.items(),'
+        arguments = (
+            'launch_arguments={"gz_args": ["-r ", LaunchConfiguration("world")]}.items(),'
+        )
         spawnPackage, spawnExecutable, nameFlag = "ros_gz_sim", "create", "-name"
     else:
         variable, simPackage, simLaunch = "GAZEBO_MODEL_PATH", "gazebo_ros", "gazebo.launch.py"
         arguments = ""
         spawnPackage, spawnExecutable, nameFlag = "gazebo_ros", "spawn_entity.py", "-entity"
     bridge = ""
-    if sim:
+    if sensors:
+        bridge = '''        Node(
+            package="ros_gz_bridge",
+            executable="parameter_bridge",
+            parameters=[{"config_file": os.path.join(share, "config", "bridge.yaml")}],
+        ),
+'''
+    elif sim:
         bridge = '''        Node(
             package="ros_gz_bridge",
             executable="parameter_bridge",
@@ -278,7 +321,14 @@ def _gazeboLaunch(model, options, main, controllers):
     eventImports = ""
     if names:
         eventImports = "from launch.event_handlers import OnProcessExit\n"
-    actions = ["AppendEnvironmentVariable", "IncludeLaunchDescription"]
+    actions = [
+        "AppendEnvironmentVariable", "DeclareLaunchArgument", "IncludeLaunchDescription",
+    ]  # fmt: skip
+    world = ""
+    if sim:
+        default = 'os.path.join(share, "worlds", "sensors.sdf")' if sensors else '"empty.sdf"'
+        world = f'''        DeclareLaunchArgument("world", default_value={default}),
+'''
     if names:
         actions.append("RegisterEventHandler")
     return f'''"""Carga el robot en Gazebo{" con ros2_control" if names else ""}."""
@@ -288,8 +338,9 @@ import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import {", ".join(actions)}
+from launch.conditions import IfCondition
 {eventImports}from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import Command
+from launch.substitutions import Command, LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
@@ -307,6 +358,7 @@ def generate_launch_description():
     )
 
     return LaunchDescription([
+{world}        DeclareLaunchArgument("rviz", default_value="false"),
         # Gazebo busca las mallas package:// a partir de esta carpeta.
         AppendEnvironmentVariable("{variable}", os.path.dirname(share)),
         IncludeLaunchDescription(
@@ -318,35 +370,14 @@ def generate_launch_description():
             executable="robot_state_publisher",
             parameters=[{{"robot_description": description, "use_sim_time": True}}],
         ),
-{bridge}        spawn,
+{bridge}        Node(
+            package="rviz2",
+            executable="rviz2",
+            arguments=["-d", os.path.join(share, "rviz", "gazebo.rviz")],
+            parameters=[{{"use_sim_time": True}}],
+            condition=IfCondition(LaunchConfiguration("rviz")),
+        ),
+        spawn,
 {spawners}    ])
 '''.replace("            \n        ),", "        ),")
 
-
-def _rviz(model, options):
-    frame = "world" if options.fixToWorld else model.base.name
-    return f"""Visualization Manager:
-  Displays:
-    - Class: rviz_default_plugins/Grid
-      Enabled: true
-      Name: Grid
-    - Class: rviz_default_plugins/RobotModel
-      Description Source: Topic
-      Description Topic:
-        Value: /robot_description
-      Enabled: true
-      Name: RobotModel
-    - Class: rviz_default_plugins/TF
-      Enabled: false
-      Name: TF
-  Global Options:
-    Fixed Frame: {frame}
-  Tools:
-    - Class: rviz_default_plugins/MoveCamera
-  Views:
-    Current:
-      Class: rviz_default_plugins/Orbit
-      Distance: 2
-      Pitch: 0.5
-      Yaw: 0.8
-"""

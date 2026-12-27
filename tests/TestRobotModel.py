@@ -12,9 +12,11 @@ import unittest
 import xml.etree.ElementTree as ET
 
 import FreeCAD as App
-from helpers import V, Rot, addBox, addJoint, forward, ground, newAssembly, plc, simulate
+from helpers import (
+    V, Rot, addBox, addJoint, forward, ground, mobileRobot, newAssembly, plc, simulate,
+)  # fmt: skip
 
-from freecad.assemblyrobot import ExportPackage, ExportURDF, MassProperties, RobotModel
+from freecad.assemblyrobot import ExportPackage, ExportURDF, MassProperties, RobotItems, RobotModel
 from freecad.assemblyrobot import JointRobotProperties as Settings
 
 TILTED = App.Placement(V(110, 10, 20), Rot(V(1, 2, 0.5), 50))
@@ -336,3 +338,151 @@ class TestMassAndExport(Base):
             r, p, y = (math.degrees(v) for v in ExportURDF.rpy(rotation))
             again = Rot(V(0, 0, 1), y) * Rot(V(0, 1, 0), p) * Rot(V(1, 0, 0), r)
             self.assertLess((again.inverted() * rotation).Angle, 1e-6)
+
+
+class TestMobileRobot(unittest.TestCase):
+    def setUp(self):
+        self.doc = App.newDocument("TestMobile")
+
+    def tearDown(self):
+        App.closeDocument(self.doc.Name)
+
+    def test_drive_is_measured(self):
+        for yaw in (0, 90, 215):
+            for swapped in (False, True):
+                with self.subTest(yaw=yaw, swapped=swapped):
+                    self.tearDown()
+                    self.setUp()
+                    assembly, _, _, _, joints = mobileRobot(self.doc, yaw, swapped)
+                    RobotItems.createDrive(assembly, joints[:1], joints[1:])
+                    self.doc.recompute()
+                    model = RobotModel.buildRobot(assembly)
+                    self.assertEqual(model.errors, [])
+                    drive = model.drive
+                    self.assertAlmostEqual(drive.radius, 50, 2)
+                    self.assertAlmostEqual(drive.separation, 230, 2)
+                    expected = plc(angle=yaw) * plc(50, 0, 0)
+                    self.assertLess((drive.footprint.Base - expected.Base).Length, 0.01)
+                    turn = expected.Rotation.inverted() * drive.footprint.Rotation
+                    self.assertLess(turn.Angle, 1e-4)
+                    left = drive.footprint.Rotation.multVec(V(0, 1, 0))
+                    for joint in drive.joints:
+                        self.assertGreater(joint.worldAxis().dot(left), 0.999)
+
+    def test_swapping_sides_reverses_forward(self):
+        assembly, _, _, _, joints = mobileRobot(self.doc)
+        RobotItems.createDrive(assembly, joints[1:], joints[:1])
+        drive = RobotModel.buildRobot(assembly).drive
+        self.assertLess(drive.footprint.Rotation.multVec(V(1, 0, 0)).x, -0.999)
+
+    def test_flipped_wheel_keeps_couplings(self):
+        """Una rueda que se invierte arrastra igual a las uniones que la siguen."""
+        assembly, chassis, wheels, _, joints = mobileRobot(self.doc)
+        gear = assembly.newObject("Part::Cylinder", "Encoder")
+        gear.Placement = App.Placement(V(-20, -90, 50), Rot(V(1, 0, 0), 90))
+        self.doc.recompute()
+        group = joints[0].getParentGroup()
+        addJoint(group, "Revolute", chassis, gear, gear.Placement)
+        gears = addJoint(group, "Gears", wheels[1], gear, wheels[1].Placement, gear.Placement)
+        gears.Distance, gears.Distance2 = 20, 10
+        values = {"ejeruedader": 0.3}
+        before = forward(RobotModel.buildRobot(assembly), values)
+        RobotItems.createDrive(assembly, joints[:1], joints[1:])
+        after = forward(RobotModel.buildRobot(assembly), {"ejeruedader": -0.3})
+        first = {link.name: pose for link, pose in before.items()}
+        second = {link.name: pose for link, pose in after.items()}
+        self.assertTrue(first["encoder"].isSame(second["encoder"], 1e-6))
+
+    def test_bad_drives_are_errors(self):
+        assembly, _, _, _, joints = mobileRobot(self.doc)
+        drive = RobotItems.createDrive(assembly, joints, [])
+        self.assertTrue(RobotModel.buildRobot(assembly).errors)
+        drive.LeftWheels = drive.RightWheels = joints[:1]
+        self.assertTrue(RobotModel.buildRobot(assembly).errors)
+
+    def test_frame_follows_its_part(self):
+        for assemblyPlacement in (App.Placement(), App.Placement(V(5, 6, 7), Rot(V(1, 1, 0), 30))):
+            assembly, chassis, _, _, _ = mobileRobot(self.doc)
+            assembly.Placement = assemblyPlacement
+            position = App.Placement(V(80, 0, 100), Rot(V(0, 0, 1), 15))
+            item = RobotItems.createFrame(assembly, RobotItems.LIDAR, chassis, position)
+            self.doc.recompute()
+            self.assertTrue(item.Position.isSame(position, 1e-6))
+            frame = RobotModel.buildRobot(assembly).frames[0]
+            self.assertTrue(frame.placement.isSame(position, 1e-6))
+            move = plc(10, 20, 30, angle=40)
+            chassis.Placement = move * chassis.Placement
+            self.doc.recompute()
+            self.assertTrue(item.Position.isSame(move * position, 1e-6))
+            self.tearDown()
+            self.setUp()
+
+    def test_own_friction_splits_the_link(self):
+        assembly, _, _, caster, _ = mobileRobot(self.doc)
+        self.assertEqual(len(RobotModel.buildRobot(assembly).links), 3)
+        RobotItems.setContactFriction(caster, 0.01)
+        model = RobotModel.buildRobot(assembly)
+        self.assertEqual({link.name: link.friction for link in model.links}["ruedaloca"], 0.01)
+        self.assertEqual([j.kind for j in model.joints].count("fixed"), 1)
+        RobotItems.setContactFriction(caster, None)
+        self.assertEqual(len(RobotModel.buildRobot(assembly).links), 3)
+
+    def test_dragging_support_is_reported(self):
+        assembly, _, _, caster, joints = mobileRobot(self.doc)
+        RobotItems.createDrive(assembly, joints[:1], joints[1:])
+        for value, expected in ((None, True), (0.8, True), (0.01, False)):
+            RobotItems.setContactFriction(caster, value)
+            messages = RobotModel.buildRobot(assembly).messages
+            self.assertEqual(any("frenará" in text for _, text in messages), expected)
+
+    def test_repeated_topic_is_error(self):
+        assembly, chassis, _, _, _ = mobileRobot(self.doc)
+        for _ in range(2):
+            RobotItems.createFrame(assembly, RobotItems.IMU, chassis, App.Placement())
+        model = RobotModel.buildRobot(assembly)
+        self.assertEqual(len({f.name for f in model.frames}), 2)
+        self.assertTrue(any("mismo tópico" in text for text in model.errors))
+
+    def test_items_survive_saving(self):
+        assembly, chassis, _, _, joints = mobileRobot(self.doc)
+        RobotItems.createDrive(assembly, joints[:1], joints[1:])
+        RobotItems.createFrame(assembly, RobotItems.CAMERA, chassis, plc(100, 0, 80))
+        self.doc.recompute()
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "movil.FCStd")
+            self.doc.saveAs(path)
+            App.closeDocument(self.doc.Name)
+            self.doc = App.openDocument(path)
+            loaded = [o for o in self.doc.Objects if o.isDerivedFrom("Assembly::AssemblyObject")]
+            model = RobotModel.buildRobot(loaded[0])
+            self.assertIsNotNone(model.drive)
+            self.assertEqual(model.frames[0].kind, RobotItems.CAMERA)
+
+    def test_export_is_a_single_tree(self):
+        assembly, chassis, _, caster, joints = mobileRobot(self.doc)
+        RobotItems.createDrive(assembly, joints[:1], joints[1:])
+        RobotItems.setContactFriction(caster, 0.01)
+        for index, kind in enumerate(RobotItems.KIND_LABELS):
+            RobotItems.createFrame(assembly, kind, chassis, plc(100, 0, 100 + index))
+        model = RobotModel.buildRobot(assembly, "movil")
+        model.computeMasses()
+        self.assertEqual(model.errors, [])
+        with tempfile.TemporaryDirectory() as folder:
+            options = ExportURDF.ExportOptions(gazebo="gz")
+            path, written = ExportPackage.exportPackage(model, options, folder)
+            root = ET.parse(os.path.join(path, "urdf", "movil.urdf")).getroot()
+            with open(os.path.join(path, "config", "controllers.yaml"), encoding="utf-8") as file:
+                controllers = file.read()
+        for name in ("config/bridge.yaml", "worlds/sensors.sdf", "rviz/gazebo.rviz"):
+            self.assertIn(name, written)
+        links = {e.get("name") for e in root.findall("link")}
+        children = [e.find("child").get("link") for e in root.findall("joint")]
+        self.assertEqual(len(children), len(set(children)))
+        self.assertEqual(links - set(children), {"base_footprint"})
+        self.assertEqual(len(root.findall("gazebo/sensor")), 4)
+        self.assertEqual(len(root.findall("link/collision/geometry/cylinder")), 2)
+        self.assertIsNotNone(root.find("link[@name='ruedaloca']/collision/geometry/sphere"))
+        self.assertNotIn("meshes/collision/ruedaloca.stl", written)
+        self.assertIn("wheel_radius: 0.05", controllers)
+        self.assertIn("wheel_separation: 0.23", controllers)
+        self.assertNotIn("joint_trajectory_controller", controllers)

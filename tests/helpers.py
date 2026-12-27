@@ -93,3 +93,31 @@ def forward(model, values):
             raise AssertionError("el árbol no está conectado")
         pending = rest
     return poses
+
+
+def mobileRobot(doc, yaw=0.0, swapped=False):
+    """Robot de dos ruedas motrices y una loca. Avanza hacia +X girado `yaw` grados.
+
+    Los ejes de las dos ruedas apuntan hacia fuera, como al modelar en simetría.
+    """
+    turn = plc(angle=yaw)
+    assembly, group = newAssembly(doc, "Movil")
+    chassis = addBox(assembly, "Chasis", (300, 200, 60), turn * plc(-200, -100, 40))
+    wheels, joints = [], []
+    for name, side in (("RuedaIzq", 1), ("RuedaDer", -1)):
+        wheel = assembly.newObject("Part::Cylinder", name)
+        wheel.Radius, wheel.Height = 50, 20
+        axis = Rot(V(1, 0, 0), -90 * side)
+        wheel.Placement = turn * App.Placement(V(50, 105 * side, 50), axis)
+        wheels.append(wheel)
+    caster = assembly.newObject("Part::Sphere", "RuedaLoca")
+    caster.Radius = 20
+    caster.Placement = turn * plc(-160, 0, 20)
+    doc.recompute()
+    ground(group, chassis)
+    for wheel in wheels:
+        pair = (wheel, chassis) if swapped else (chassis, wheel)
+        joint = addJoint(group, "Revolute", *pair, wheel.Placement, label="Eje" + wheel.Name)
+        joints.append(joint)
+    addJoint(group, "Fixed", chassis, caster, turn * plc(-160, 0, 40))
+    return assembly, chassis, wheels, caster, joints

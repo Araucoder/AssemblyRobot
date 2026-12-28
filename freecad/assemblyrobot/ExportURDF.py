@@ -30,9 +30,12 @@ _CONTROL = {
 
 DRIVE_CONTROLLER = "diff_drive_controller"
 FOOTPRINT = "base_footprint"
+<<<<<<< HEAD
 WHEEL_CONTACT = 0.03  # ancho de contacto de una rueda motriz respecto a su radio
 # Gazebo Sim deja atascada una articulación que descansa justo en su tope, como una pinza cerrada.
 LIMIT_MARGIN = 1e-4  # rad o m
+=======
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
 # Cámaras de ROS: Z hacia delante, X a la derecha e Y hacia abajo.
 OPTICAL_RPY = "-1.57079633 0 -1.57079633"
 
@@ -47,8 +50,11 @@ class ExportOptions:
         self.friction = 0.8
         self.linearDeflection = 0.1  # mm
         self.angularDeflection = 15.0  # grados
+<<<<<<< HEAD
         self.navigation = False  # SLAM y Nav2
         self.moveit = False
+=======
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
         self.package = ""
         for key, value in kwargs.items():
             if not hasattr(self, key):
@@ -84,11 +90,19 @@ def _origin(parent, placement):
     return ET.SubElement(parent, "origin", xyz=vec(xyz), rpy=vec(rpy(placement.Rotation)))
 
 
+<<<<<<< HEAD
 def leavesBox(leaves, axes):
     """Caja envolvente (BoundBox) de unos sólidos en el marco `axes`."""
     box = App.BoundBox()
     inverse = axes.inverse()
     for leaf in leaves:
+=======
+def linkBox(link):
+    """Caja envolvente (BoundBox) del eslabón en su propio marco."""
+    box = App.BoundBox()
+    inverse = link.frame.inverse()
+    for leaf in link.leaves:
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
         shape = leaf.shape.copy()
         shape.Placement = inverse * shape.Placement
         box.add(shape.optimalBoundingBox(False))
@@ -105,6 +119,7 @@ def sphereRadius(shape):
     return radius if abs(shape.Volume - full) < full * 1e-3 else None
 
 
+<<<<<<< HEAD
 def collisionKind(component, options):
     """Forma de colisión de una pieza: la suya o la general.
 
@@ -147,6 +162,11 @@ def boundingCylinder(box):
     radius = max(size[i] for i in range(3) if i != k) / 2
     rotation = App.Rotation(App.Vector(0, 0, 1), axes[k])
     return App.Placement(box.Center, rotation), radius, size[k]
+=======
+def usesCollisionMesh(model, options, link):
+    isWheel = model.drive is not None and link in model.drive.wheels
+    return options.collision == "mesh" and link.friction is None and not isWheel
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
 
 
 def materialName(color):
@@ -197,6 +217,7 @@ class UrdfBuilder:
             ET.SubElement(material, "color", rgba=vec(color))
 
         drive = self.model.drive
+<<<<<<< HEAD
         if isDriveWheel(self.model, link):
             if self.options.collision == "none":
                 return element
@@ -205,11 +226,17 @@ class UrdfBuilder:
             # a la separación medida entre centros.
             placement, radius, width = drive.wheels[link]
             width = min(width, radius * WHEEL_CONTACT)
+=======
+        if drive and link in drive.wheels and self.options.collision != "none":
+            # Una malla rueda a saltos sobre el suelo: las ruedas motrices usan un cilindro.
+            placement, radius, width = drive.wheels[link]
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
             collision = ET.SubElement(element, "collision")
             _origin(collision, link.frame.inverse() * placement)
             geometry = ET.SubElement(collision, "geometry")
             size = {"radius": num(radius / 1000), "length": num(width / 1000)}
             ET.SubElement(geometry, "cylinder", size)
+<<<<<<< HEAD
             return element
 
         if files["collision"]:
@@ -247,6 +274,42 @@ class UrdfBuilder:
         collision = ET.SubElement(parent, "collision")
         _origin(collision, link.frame.inverse() * axes * place)
         ET.SubElement(ET.SubElement(collision, "geometry"), kind, attributes)
+=======
+        elif link.friction is not None and self.options.collision != "none":
+            for leaf in link.leaves:
+                self._primitive(element, leaf.shape, link)
+        elif self.options.collision == "mesh":
+            collision = ET.SubElement(element, "collision")
+            _origin(collision, App.Placement())
+            self._mesh(collision, files["collision"])
+        elif self.options.collision == "box":
+            box = linkBox(link)
+            collision = ET.SubElement(element, "collision")
+            _origin(collision, App.Placement(box.Center, App.Rotation()))
+            geometry = ET.SubElement(collision, "geometry")
+            size = (box.XLength / 1000, box.YLength / 1000, box.ZLength / 1000)
+            ET.SubElement(geometry, "box", size=vec(size))
+        return element
+
+    def _primitive(self, parent, shape, link):
+        """Colisión con una esfera, si la pieza lo es, o con su caja envolvente.
+
+        Gazebo no aplica la fricción a las mallas, así que una rueda loca frenaría al robot.
+        """
+        shape = shape.copy()
+        shape.Placement = link.frame.inverse() * shape.Placement
+        collision = ET.SubElement(parent, "collision")
+        radius = sphereRadius(shape)
+        box = shape.optimalBoundingBox(False)
+        center = shape.CenterOfMass if radius else box.Center
+        _origin(collision, App.Placement(center, App.Rotation()))
+        geometry = ET.SubElement(collision, "geometry")
+        if radius:
+            ET.SubElement(geometry, "sphere", radius=num(radius / 1000))
+        else:
+            size = (box.XLength / 1000, box.YLength / 1000, box.ZLength / 1000)
+            ET.SubElement(geometry, "box", size=vec(size))
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
 
     def _mesh(self, parent, path):
         geometry = ET.SubElement(parent, "geometry")
@@ -268,9 +331,14 @@ class UrdfBuilder:
         limit = {"effort": num(joint.settings.effort), "velocity": num(joint.settings.velocity)}
         if joint.lower is not None:
             unit = 0.001 if joint.linear else 1.0
+<<<<<<< HEAD
             margin = LIMIT_MARGIN if self.options.gazebo == GAZEBO_SIM else 0.0
             limit["lower"] = num(joint.lower * unit - margin)
             limit["upper"] = num(joint.upper * unit + margin)
+=======
+            limit["lower"] = num(joint.lower * unit)
+            limit["upper"] = num(joint.upper * unit)
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
         ET.SubElement(element, "limit", limit)
         ET.SubElement(
             element,
@@ -465,6 +533,7 @@ def isCommanded(joint):
     return joint.movable and joint.mimic is None and joint.settings.actuated
 
 
+<<<<<<< HEAD
 def toText(root, note):
     ET.indent(root, space="  ")
     body = ET.tostring(root, encoding="unicode")
@@ -472,6 +541,15 @@ def toText(root, note):
 
 
 def comment(model):
+=======
+def _toText(root, comment):
+    ET.indent(root, space="  ")
+    body = ET.tostring(root, encoding="unicode")
+    return f'<?xml version="1.0" encoding="utf-8"?>\n<!-- {comment} -->\n{body}\n'
+
+
+def _comment(model):
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
     from . import __version__
 
     label = model.assembly.Label.replace("--", "- -")
@@ -500,7 +578,11 @@ def makeUrdf(model, options, meshes):
         if any(isCommanded(j) for j in model.joints):
             builder.addRos2Control(root)
             builder.addControlPlugin(root)
+<<<<<<< HEAD
     return toText(root, comment(model))
+=======
+    return _toText(root, _comment(model))
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
 
 
 def _xacroRoot(name=None):
@@ -537,7 +619,11 @@ def makeXacro(model, options, meshes):
         for tag, keys in (("limit", ("effort", "velocity")), ("dynamics", ("damping", "friction"))):
             for key in keys:
                 element.find(tag).set(key, f"${{{joint}_{key}}}")
+<<<<<<< HEAD
     files[f"{name}_macro.xacro"] = toText(root, comment(model))
+=======
+    files[f"{name}_macro.xacro"] = _toText(root, _comment(model))
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
 
     hasGazebo = options.gazebo != GAZEBO_NONE
     if hasGazebo:
@@ -548,7 +634,11 @@ def makeXacro(model, options, meshes):
         if any(isCommanded(j) for j in model.joints):
             builder.addRos2Control(macro)
             builder.addControlPlugin(macro)
+<<<<<<< HEAD
         files[f"{name}_gazebo.xacro"] = toText(root, comment(model))
+=======
+        files[f"{name}_gazebo.xacro"] = _toText(root, _comment(model))
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
 
     root = _xacroRoot(name)
     ET.SubElement(root, _x("arg"), name="prefix", default="")
@@ -562,5 +652,9 @@ def makeXacro(model, options, meshes):
         block = ET.SubElement(root, _x("if"), value="$(arg use_gazebo)")
         ET.SubElement(block, _x("include"), filename=f"{find}/{name}_gazebo.xacro")
         ET.SubElement(block, _x(f"{name}_gazebo"), prefix="$(arg prefix)")
+<<<<<<< HEAD
     files[f"{name}.urdf.xacro"] = toText(root, comment(model))
+=======
+    files[f"{name}.urdf.xacro"] = _toText(root, _comment(model))
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
     return files

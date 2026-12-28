@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
+<<<<<<< HEAD
 """Comandos para añadir marcos, sensores y masas, y para la tracción y los datos por pieza."""
+=======
+"""Comandos para añadir marcos, sensores, tracción diferencial y fricción por pieza."""
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
 
 import FreeCAD as App
 import FreeCADGui as Gui
@@ -22,11 +26,14 @@ FIELD_LABELS = {
     "HorizontalFov": "Campo de visión (°)",
     "ImageWidth": "Ancho (píxeles)",
     "ImageHeight": "Alto (píxeles)",
+<<<<<<< HEAD
     "Mass": "Masa (g)",
     "SizeX": "Largo en X (mm)",
     "SizeY": "Ancho en Y (mm)",
     "SizeZ": "Alto en Z (mm)",
     "TurnCorrection": "Corrección de giro",
+=======
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
     "WheelRadius": "Radio de rueda (mm)",
     "WheelSeparation": "Separación (mm)",
     "MaxLinearVelocity": "Velocidad máxima (m/s)",
@@ -119,11 +126,16 @@ class ItemDialog(QtWidgets.QDialog):
         form.addRow("Sujeto a", self.component)
 
         note = QtWidgets.QLabel(
+<<<<<<< HEAD
             "Posición del centro en el ensamblaje. Sirve para motores, baterías o placas que no "
             "están modelados."
             if obj.RobotItem == RobotItems.MASS
             else "Posición en el ensamblaje. El eje X (rojo) es el frente del sensor y el Z "
             "(azul), hacia arriba."
+=======
+            "Posición en el ensamblaje. El eje X (rojo) es el frente del sensor y el Z (azul), "
+            "hacia arriba."
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
         )
         note.setWordWrap(True)
         form.addRow(note)
@@ -221,8 +233,11 @@ class DriveDialog(QtWidgets.QDialog):
     def accept(self):
         if not self.wheels(1) or not self.wheels(2):
             raise RobotError("Elige al menos una rueda de cada lado.")
+<<<<<<< HEAD
         if self.editors["TurnCorrection"].value() <= 0:
             raise RobotError("La corrección de giro tiene que ser mayor que cero.")
+=======
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
         self.obj.LeftWheels = self.wheels(1)
         self.obj.RightWheels = self.wheels(2)
         applyEditors(self.obj, self.editors)
@@ -243,6 +258,7 @@ def driveSummary(drive):
     )
 
 
+<<<<<<< HEAD
 class PartsDialog(QtWidgets.QDialog):
     """Masa real, fricción y forma de colisión de cada pieza."""
 
@@ -287,10 +303,38 @@ class PartsDialog(QtWidgets.QDialog):
             combo.setCurrentIndex(max(0, combo.findData(RobotItems.collisionShape(component))))
             self.table.setCellWidget(row, 4, combo)
             self.shapes.append(combo)
+=======
+class FrictionDialog(QtWidgets.QDialog):
+    def __init__(self, components):
+        super().__init__(Gui.getMainWindow())
+        self.components = components
+        self.setWindowTitle("Fricción de las piezas")
+        self.resize(460, 380)
+        layout = QtWidgets.QVBoxLayout(self)
+        general = preferences().GetFloat("Friction", 0.8)
+        note = QtWidgets.QLabel(
+            f"Déjala vacía para usar la general ({general:g}). Pon un valor bajo, como 0.01, en "
+            "las ruedas locas y apoyos. Una pieza con fricción propia se exporta como eslabón "
+            "aparte."
+        )
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        self.table = QtWidgets.QTableWidget(len(components), 2)
+        self.table.setHorizontalHeaderLabels(["Pieza", "Fricción"])
+        self.table.verticalHeader().hide()
+        for row, component in enumerate(components):
+            item = QtWidgets.QTableWidgetItem(component.Label)
+            item.setFlags(item.flags() & ~GuiUtils.QtCore.Qt.ItemIsEditable)
+            self.table.setItem(row, 0, item)
+            value = RobotItems.contactFriction(component)
+            text = "" if value is None else f"{value:g}"
+            self.table.setItem(row, 1, QtWidgets.QTableWidgetItem(text))
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
         self.table.resizeColumnsToContents()
         layout.addWidget(self.table)
         okCancel(self, layout)
 
+<<<<<<< HEAD
     def _number(self, row, column):
         text = self.table.item(row, column).text().strip()
         try:
@@ -299,10 +343,13 @@ class PartsDialog(QtWidgets.QDialog):
             label = self.components[row].Label
             raise RobotError(f"«{label}»: «{text}» no es un número.") from None
 
+=======
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
     @GuiUtils.guarded
     def accept(self):
         values = []
         for row, component in enumerate(self.components):
+<<<<<<< HEAD
             mass, friction = self._number(row, 2), self._number(row, 3)
             if mass is not None and mass <= 0:
                 raise RobotError(f"«{component.Label}»: la masa tiene que ser mayor que cero.")
@@ -317,6 +364,22 @@ class PartsDialog(QtWidgets.QDialog):
                 RobotItems.setCollisionShape(component, shape)
 
         transaction(self.components[0].Document, "Masa y contacto de las piezas", apply)
+=======
+            text = self.table.item(row, 1).text().strip()
+            try:
+                value = parseNumber(text) if text else None
+            except ValueError:
+                raise RobotError(f"«{component.Label}»: «{text}» no es un número.") from None
+            if value is not None and value < 0:
+                raise RobotError(f"«{component.Label}»: la fricción no puede ser negativa.")
+            values.append(value)
+
+        def apply():
+            for component, value in zip(self.components, values):
+                RobotItems.setContactFriction(component, value)
+
+        transaction(self.components[0].Document, "Fricción de las piezas", apply)
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
         super().accept()
 
 
@@ -330,6 +393,7 @@ def solidComponents(assembly):
     return components
 
 
+<<<<<<< HEAD
 def calculatedMasses(assembly):
     """{pieza: gramos según su material y geometría}."""
     result = {}
@@ -341,6 +405,8 @@ def calculatedMasses(assembly):
     return result
 
 
+=======
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
 def selectedReference(assembly):
     """(pieza, posición en el ensamblaje) de la cara, arista, vértice o pieza seleccionada."""
     for sel in Gui.Selection.getSelectionEx("*", 0):
@@ -377,11 +443,18 @@ def wheelJoints(assembly):
 
 
 class CommandAddItem:
+<<<<<<< HEAD
     """Crea un marco, un sensor o una masa sobre lo que esté seleccionado."""
 
     def __init__(self, kind=None):
         self.kind = kind
         self.sensor = kind is None
+=======
+    """Crea un marco o un sensor sobre lo que esté seleccionado."""
+
+    def __init__(self, sensor):
+        self.sensor = sensor
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
 
     def GetResources(self):
         if self.sensor:
@@ -391,12 +464,15 @@ class CommandAddItem:
                 "ToolTip": "Coloca un LiDAR, una cámara o una IMU en la cara, arista o vértice "
                 "seleccionado",
             }
+<<<<<<< HEAD
         if self.kind == RobotItems.MASS:
             return {
                 "Pixmap": iconPath("AssemblyRobot_AddMass"),
                 "MenuText": "Añadir masa",
                 "ToolTip": "Añade el peso de un motor, una batería o una placa sin modelarlos",
             }
+=======
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
         return {
             "Pixmap": iconPath("AssemblyRobot_AddFrame"),
             "MenuText": "Añadir marco",
@@ -408,7 +484,11 @@ class CommandAddItem:
         return GuiUtils.isCommandActive()
 
     def _askKind(self):
+<<<<<<< HEAD
         kinds = RobotItems.SENSORS
+=======
+        kinds = [k for k in RobotItems.KIND_LABELS if k != RobotItems.FRAME]
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
         labels = [RobotItems.KIND_LABELS[k] for k in kinds]
         label, ok = QtWidgets.QInputDialog.getItem(
             Gui.getMainWindow(), "Añadir sensor", "Tipo de sensor", labels, 0, False
@@ -420,7 +500,11 @@ class CommandAddItem:
         assembly = GuiUtils.requireAssembly()
         if assembly is None:
             return
+<<<<<<< HEAD
         kind = self._askKind() if self.sensor else self.kind
+=======
+        kind = self._askKind() if self.sensor else RobotItems.FRAME
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
         if kind is None:
             return
         components = solidComponents(assembly)
@@ -433,8 +517,11 @@ class CommandAddItem:
             faceRotation = position.Rotation
         if self.sensor:
             position = App.Placement(position.Base, forwardRotation(assembly))
+<<<<<<< HEAD
         elif self.kind == RobotItems.MASS:
             position = App.Placement(position.Base, App.Rotation())
+=======
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
 
         def create():
             obj = RobotItems.createFrame(assembly, kind, component, position)
@@ -484,12 +571,21 @@ class CommandDiffDrive:
             QtWidgets.QMessageBox.information(Gui.getMainWindow(), GuiUtils.TITLE, summary[0])
 
 
+<<<<<<< HEAD
 class CommandPartProperties:
     def GetResources(self):
         return {
             "Pixmap": iconPath("AssemblyRobot_PartProperties"),
             "MenuText": "Masa y contacto de piezas",
             "ToolTip": "Masa real, fricción y forma de colisión de cada pieza",
+=======
+class CommandFriction:
+    def GetResources(self):
+        return {
+            "Pixmap": iconPath("AssemblyRobot_Friction"),
+            "MenuText": "Fricción de piezas",
+            "ToolTip": "Fricción en Gazebo de cada pieza, por ejemplo baja en una rueda loca",
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
         }
 
     def IsActive(self):
@@ -499,6 +595,7 @@ class CommandPartProperties:
     def Activated(self, *_):
         assembly = GuiUtils.requireAssembly()
         if assembly is not None:
+<<<<<<< HEAD
             PartsDialog(assembly).exec()
 
 
@@ -507,3 +604,12 @@ Gui.addCommand("AssemblyRobot_AddSensor", CommandAddItem())
 Gui.addCommand("AssemblyRobot_AddMass", CommandAddItem(RobotItems.MASS))
 Gui.addCommand("AssemblyRobot_DiffDrive", CommandDiffDrive())
 Gui.addCommand("AssemblyRobot_PartProperties", CommandPartProperties())
+=======
+            FrictionDialog(solidComponents(assembly)).exec()
+
+
+Gui.addCommand("AssemblyRobot_AddFrame", CommandAddItem(False))
+Gui.addCommand("AssemblyRobot_AddSensor", CommandAddItem(True))
+Gui.addCommand("AssemblyRobot_DiffDrive", CommandDiffDrive())
+Gui.addCommand("AssemblyRobot_Friction", CommandFriction())
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e

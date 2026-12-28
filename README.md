@@ -140,7 +140,6 @@ ros2 launch <robot>_description moveit.launch.py
 El orden de preferencia es la masa real escrita en *Masa y contacto de piezas* y, si no hay, la del
 material. Las masas de *Añadir masa* se suman al eslabón de su pieza.
 
-
 Los valores se obtienen con `Std_MassProperties`, eslabón a eslabón y sin redondear, y se comparan
 con un cálculo directo sobre la geometría. Si no coinciden, se avisa y se usa la geometría.
 

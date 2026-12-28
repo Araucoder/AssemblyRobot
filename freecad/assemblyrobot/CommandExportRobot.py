@@ -7,7 +7,10 @@ import FreeCADGui as Gui
 from PySide import QtCore, QtGui, QtWidgets
 
 from . import ExportPackage, ExportURDF, GuiUtils, RobotItems, RobotModel
+<<<<<<< HEAD
 from .CommandJointProperties import robotJoints
+=======
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
 from .UtilsRobot import RobotError, iconPath, preferences, sanitizeName
 
 GAZEBO = [
@@ -18,6 +21,7 @@ GAZEBO = [
 COLLISION = [("Malla", "mesh"), ("Caja envolvente", "box"), ("Ninguna", "none")]
 
 
+<<<<<<< HEAD
 def robotFeatures(assembly):
     """(tiene brazo, tiene ruedas motrices, tiene LiDAR)"""
     drive = RobotItems.findDrive(assembly)
@@ -27,6 +31,8 @@ def robotFeatures(assembly):
     return bool(joints), drive is not None, lidar
 
 
+=======
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
 class ExportDialog(QtWidgets.QDialog):
     def __init__(self, assembly, xacro):
         super().__init__(Gui.getMainWindow())
@@ -69,6 +75,7 @@ class ExportDialog(QtWidgets.QDialog):
         self.merge.setChecked(pref.GetBool("MergeRigid", True))
         self.selfCollide = QtWidgets.QCheckBox("Colisión entre eslabones del propio robot (Gazebo)")
         self.selfCollide.setChecked(pref.GetBool("SelfCollide", False))
+<<<<<<< HEAD
         joints, wheels, lidar = robotFeatures(assembly)
         self.canNavigate = wheels and lidar
         self.canPlan = joints
@@ -80,6 +87,9 @@ class ExportDialog(QtWidgets.QDialog):
         if not self.canPlan:
             self.moveit.setText("Planificación de brazos: no hay articulaciones")
         for box in (self.world, self.merge, self.selfCollide, self.navigation, self.moveit):
+=======
+        for box in (self.world, self.merge, self.selfCollide):
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
             form.addRow("", box)
 
         row = QtWidgets.QHBoxLayout()
@@ -129,10 +139,13 @@ class ExportDialog(QtWidgets.QDialog):
         hasGazebo = self.gazebo.currentData() != ExportURDF.GAZEBO_NONE
         self.selfCollide.setEnabled(hasGazebo)
         self.friction.setEnabled(hasGazebo)
+<<<<<<< HEAD
         isSim = self.gazebo.currentData() == ExportURDF.GAZEBO_SIM
         for box, possible in ((self.navigation, self.canNavigate), (self.moveit, self.canPlan)):
             box.setEnabled(isSim and possible)
             box.setToolTip("" if isSim else "Elige Gazebo Sim para activarla")
+=======
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
 
     @GuiUtils.guarded
     def accept(self):
@@ -168,8 +181,11 @@ class ExportDialog(QtWidgets.QDialog):
             fixToWorld=self.world.isChecked(),
             selfCollide=self.selfCollide.isChecked(),
             friction=self.friction.value(),
+<<<<<<< HEAD
             navigation=self.navigation.isEnabled() and self.navigation.isChecked(),
             moveit=self.moveit.isEnabled() and self.moveit.isChecked(),
+=======
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
         )
 
 

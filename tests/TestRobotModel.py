@@ -12,17 +12,25 @@ import unittest
 import xml.etree.ElementTree as ET
 
 import FreeCAD as App
+<<<<<<< HEAD
 import Part
+=======
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
 from helpers import (
     V, Rot, addBox, addJoint, forward, ground, mobileRobot, newAssembly, plc, simulate,
 )  # fmt: skip
 
+<<<<<<< HEAD
 from freecad.assemblyrobot import (
     ExportPackage, ExportURDF, MassProperties, MoveItFiles, NavigationFiles, RobotCheck,
     RobotItems, RobotModel,
 )  # fmt: skip
 from freecad.assemblyrobot import JointRobotProperties as Settings
 from freecad.assemblyrobot.UtilsRobot import RobotError
+=======
+from freecad.assemblyrobot import ExportPackage, ExportURDF, MassProperties, RobotItems, RobotModel
+from freecad.assemblyrobot import JointRobotProperties as Settings
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
 
 TILTED = App.Placement(V(110, 10, 20), Rot(V(1, 2, 0.5), 50))
 
@@ -289,7 +297,11 @@ class TestMassAndExport(Base):
                 self.assertGreater(os.path.getsize(os.path.join(path, name)), 84)
         shoulder = root.find("joint[@name='hombro']")
         self.assertEqual(shoulder.find("limit").get("effort"), "33")
+<<<<<<< HEAD
         self.assertAlmostEqual(float(shoulder.find("limit").get("upper")), math.pi / 4 + ExportURDF.LIMIT_MARGIN, 6)
+=======
+        self.assertAlmostEqual(float(shoulder.find("limit").get("upper")), math.pi / 4, 6)
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
         self.assertEqual(shoulder.find("origin").get("xyz"), "0.01 0.01 0.02")
         self.assertIsNotNone(root.find("ros2_control"))
 
@@ -491,6 +503,7 @@ class TestMobileRobot(unittest.TestCase):
         self.assertIn("wheel_radius: 0.05", controllers)
         self.assertIn("wheel_separation: 0.23", controllers)
         self.assertNotIn("joint_trajectory_controller", controllers)
+<<<<<<< HEAD
 
 
     def test_real_mass_and_extra_mass(self):
@@ -713,3 +726,5 @@ class TestMoveIt(Base):
         RobotItems.createDrive(assembly, joints[:1], joints[1:])
         with self.assertRaises(RobotError):
             MoveItFiles.planningGroups(RobotModel.buildRobot(assembly))
+=======
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e

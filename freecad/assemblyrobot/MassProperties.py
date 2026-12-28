@@ -38,6 +38,7 @@ class MassData:
         return MassData(self.mass, inv.multVec(self.com), inertia, self.volume, self.source)
 
 
+<<<<<<< HEAD
     def scaled(self, mass):
         """El mismo cuerpo con otra masa total y la misma distribución."""
         factor = mass / self.mass
@@ -75,6 +76,8 @@ def combine(parts):
     return MassData(mass, center, total, sum(part.volume for part in parts), source)
 
 
+=======
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
 def rotationRows(rotation):
     cols = [rotation.multVec(App.Vector(*v)) for v in ((1, 0, 0), (0, 1, 0), (0, 0, 1))]
     return [[c[i] for c in cols] for i in range(3)]
@@ -108,15 +111,41 @@ def densityOf(obj):
 
 def computeFromShapes(items):
     """Cálculo directo con OpenCASCADE. `items` es una lista de (shape, densidad)."""
+<<<<<<< HEAD
+=======
+    mass = volume = 0.0
+    moment = App.Vector()
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
     solids = []
     for shape, density in items:
         for solid in shape.Solids:
             m = solid.Volume * density
+<<<<<<< HEAD
             i = solid.MatrixOfInertia
             rows = [[i.A[r * 4 + c] * density for c in range(3)] for r in range(3)]
             if m > 0:
                 solids.append(MassData(m, solid.CenterOfMass, rows, solid.Volume, "OpenCASCADE"))
     return combine(solids)
+=======
+            com = solid.CenterOfMass
+            i = solid.MatrixOfInertia
+            rows = [[i.A[r * 4 + c] * density for c in range(3)] for r in range(3)]
+            solids.append((m, com, rows))
+            mass += m
+            volume += solid.Volume
+            moment += com * m
+    if mass <= 0:
+        return None
+    center = moment * (1.0 / mass)
+    total = [[0.0] * 3 for _ in range(3)]
+    for m, com, rows in solids:
+        d = com - center
+        for r in range(3):
+            for c in range(3):
+                shift = (d.dot(d) if r == c else 0.0) - d[r] * d[c]
+                total[r][c] += rows[r][c] + m * shift
+    return MassData(mass, center, total, volume, "OpenCASCADE")
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
 
 
 def isNativeAvailable():

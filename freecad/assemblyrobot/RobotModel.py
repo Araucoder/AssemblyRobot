@@ -53,7 +53,10 @@ class Link:
         self.components = components
         self.frame = App.Placement()
         self.mass = None  # MassData en el marco del ensamblaje
+<<<<<<< HEAD
         self.extraMasses = []  # MassData en el marco del ensamblaje
+=======
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
         self.parentJoint = None
         self.dummy = False
 
@@ -66,6 +69,7 @@ class Link:
         """Fricción propia (todas las piezas de un eslabón comparten la misma) o None."""
         return RobotItems.contactFriction(self.components[0].obj) if self.components else None
 
+<<<<<<< HEAD
     def measure(self, function):
         """Masa total. `function(sólidos)` da la de las piezas según su material."""
         weighed = [c for c in self.components if RobotItems.realMass(c.obj) is not None]
@@ -85,6 +89,8 @@ class Link:
             )
         )
 
+=======
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
     def localMass(self):
         """Propiedades de masa en el marco del eslabón."""
         if self.dummy:
@@ -134,7 +140,11 @@ class Frame:
 
     @property
     def isSensor(self):
+<<<<<<< HEAD
         return self.kind in RobotItems.SENSORS
+=======
+        return self.kind != RobotItems.FRAME
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
 
     @property
     def hasOpticalFrame(self):
@@ -154,7 +164,10 @@ class Drive:
         self.right = right
         self.radius = 0.0
         self.separation = 0.0
+<<<<<<< HEAD
         self.turnCorrection = getattr(item, "TurnCorrection", 1.0) or 1.0
+=======
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
         self.footprint = App.Placement()  # suelo bajo el eje, X hacia delante e Y a la izquierda
         self.maxLinear = item.MaxLinearVelocity
         self.maxAngular = item.MaxAngularVelocity
@@ -198,9 +211,13 @@ class RobotModel:
             def log(level, text, name=link.name):
                 self.log(level, f"Eslabón «{name}»: {text}")
 
+<<<<<<< HEAD
             link.mass = link.measure(
                 lambda leaves, log=log: MassProperties.measureLeaves(self.assembly, leaves, log)
             )
+=======
+            link.mass = MassProperties.measureLeaves(self.assembly, link.leaves, log)
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
             if link.mass is None:
                 self.log("error", f"El eslabón «{link.name}» no tiene masa.")
         if progress:
@@ -316,7 +333,11 @@ def _loadLeaves(model, component):
         shape.Placement = toLocal * shape.Placement
         leaf = Leaf(obj, subname, shape)
         leaf.color = _leafColor(leaf, component)
+<<<<<<< HEAD
         if not leaf.hasMaterial and RobotItems.realMass(component.obj) is None:
+=======
+        if not leaf.hasMaterial:
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
             model.log(
                 "aviso", f"«{obj.Label}» no tiene material con densidad: se usan 1000 kg/m³."
             )
@@ -648,12 +669,20 @@ def _setLimits(model, joint, low, high):
 # Tracción, marcos y sensores
 
 
+<<<<<<< HEAD
 def rigidLeaves(model, link):
+=======
+def _rigidLeaves(model, link):
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
     """Sólidos de un eslabón y de los que van fijos a él."""
     leaves = list(link.leaves)
     for joint in model.joints:
         if joint.parent is link and not joint.movable:
+<<<<<<< HEAD
             leaves += rigidLeaves(model, joint.child)
+=======
+            leaves += _rigidLeaves(model, joint.child)
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
     return leaves
 
 
@@ -663,7 +692,11 @@ def _measureWheel(model, joint):
         joint.frame.Base, App.Rotation(App.Vector(0, 0, 1), joint.worldAxis())
     )
     box = App.BoundBox()
+<<<<<<< HEAD
     for leaf in rigidLeaves(model, joint.child):
+=======
+    for leaf in _rigidLeaves(model, joint.child):
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
         shape = leaf.shape.copy()
         shape.Placement = axis.inverse() * shape.Placement
         box.add(shape.optimalBoundingBox(False))
@@ -671,7 +704,11 @@ def _measureWheel(model, joint):
     return axis * App.Placement(App.Vector(0, 0, box.Center.z), App.Rotation()), radius, box.ZLength
 
 
+<<<<<<< HEAD
 def average(vectors):
+=======
+def _average(vectors):
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
     total = App.Vector()
     for vector in vectors:
         total += vector
@@ -703,7 +740,11 @@ def _readDrive(model):
 
     drive = Drive(item, *sides)
     measures = {joint: _measureWheel(model, joint) for joint in drive.joints}
+<<<<<<< HEAD
     centers = [average([measures[j][0].Base for j in side]) for side in sides]
+=======
+    centers = [_average([measures[j][0].Base for j in side]) for side in sides]
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
     up = App.Vector(0, 0, 1)
     left = centers[0] - centers[1]
     left.z = 0.0
@@ -774,6 +815,7 @@ def _readFrames(model):
             model.log("aviso", f"«{item.Label}» no está sujeto a ninguna pieza y no se exporta.")
             continue
         placement = RobotItems.componentPlacement(model.assembly, item.Component)
+<<<<<<< HEAD
         if item.RobotItem == RobotItems.MASS:
             if item.Mass <= 0:
                 model.log("error", f"«{item.Label}»: la masa tiene que ser mayor que cero.")
@@ -783,6 +825,8 @@ def _readFrames(model):
                 MassProperties.boxMass(item.Mass / 1000.0, size, placement * item.LocalPlacement)
             )
             continue
+=======
+>>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
         frame = Frame(
             uniqueName(item.Label, model.linkNames, "frame"),
             item.RobotItem,

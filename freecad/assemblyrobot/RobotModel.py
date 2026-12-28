@@ -752,7 +752,7 @@ def _readDrive(model):
                 model.log("aviso", f"«{leaf.obj.Label}» queda por debajo de las ruedas motrices.")
             if link.friction is None or link.friction > SLIDING_FRICTION:
                 model.log("aviso", f"«{leaf.obj.Label}» se apoya en el suelo y frenará al robot. "
-                          "Ponle 0.01 en Fricción de piezas.")  # fmt: skip
+                          "Ponle 0.01 en «Masa y contacto de piezas».")  # fmt: skip
 
     reachable = min(j.settings.velocity for j in drive.joints) * drive.radius / 1000.0
     if drive.maxLinear > reachable * 1.001:

@@ -15,6 +15,7 @@ llevar el ensamblaje a ROS 2 y Gazebo.
 | Añadir marco | Marco con nombre, como `tool0`, sobre lo seleccionado |
 | Añadir masa | Peso de un motor, una batería o una placa sin modelarlos |
 | Masa y contacto de piezas | Masa real, fricción y forma de colisión de cada pieza |
+| Mundos de Gazebo | Biblioteca de mundos para exportarlos junto al robot |
 | Analizar robot | Masa, centro de gravedad e inercia de cada eslabón, tipo y límites de cada articulación, y avisos |
 | Exportar a URDF | Paquete de ROS 2 con un único archivo `.urdf` |
 | Exportar a Xacro | Paquete de ROS 2 con macros, prefijo y parámetros |
@@ -97,6 +98,28 @@ frente y el Z va hacia arriba. Las cámaras llevan además un marco `<nombre>_op
 En la cámara de profundidad todos los tópicos usan el marco del sensor, no el óptico, porque es el
 que corresponde a la nube de puntos de Gazebo.
 
+### Mundos de Gazebo
+
+En *Mundos de Gazebo* guardas tus archivos `.sdf` o `.world` en la biblioteca de la mesa. Se copian con
+los modelos, mallas y texturas que usan, y la mesa avisa si falta algo. Están en
+`AssemblyRobot/worlds`, dentro de la carpeta de datos de FreeCAD (botón *Abrir carpeta*), y no se
+borran al actualizar la mesa. También puedes copiar allí a mano una carpeta con el mundo y sus archivos.
+
+Al exportar para Gazebo Sim, marca en *Mundos* los que quieras incluir y elige con cuál se abre
+Gazebo. Después puedes cambiar de mundo por su nombre y elegir dónde aparece el robot:
+
+```bash
+ros2 launch <robot>_description gazebo.launch.py world:=almacen x:=1.0 y:=-2.0 yaw:=1.57
+```
+
+- Lo mismo vale para `navigation.launch.py` y `moveit.launch.py`.
+- Un mapa guardado solo sirve para el mundo y el punto de salida con los que se hizo.
+- A la copia exportada se le añaden los sistemas de Gazebo que necesitan el robot y sus sensores.
+- En Gazebo puedes montar un mundo, guardarlo con *Save world as…* y añadirlo aquí: si lleva dentro el
+  robot, se quita.
+- Los mundos de Gazebo Classic suelen valer, pero no sus materiales ni sus complementos.
+- No se admiten mundos en Xacro: conviértelos antes con `xacro mundo.sdf.xacro > mundo.sdf`.
+
 ### Navegación autónoma
 
 Con ruedas motrices, un LiDAR 2D y Gazebo Sim, marca *Navegación autónoma* al exportar. La huella, las
@@ -156,7 +179,7 @@ A cada sólido se le pasa su ruta completa porque `Std_MassProperties` cuenta un
   meshes/      STL visuales (uno por color) y de colisión
   launch/      display, gazebo, navigation y moveit, según lo elegido
   config/      controladores, puente de los sensores, Nav2, SLAM y MoveIt
-  worlds/      mundos para probar los sensores y la navegación
+  worlds/      mundos elegidos y los de prueba de sensores y navegación
   rviz/
 ```
 
@@ -167,8 +190,8 @@ ros2 launch <robot>_description display.launch.py
 ros2 launch <robot>_description gazebo.launch.py
 ```
 
-Opciones de `gazebo.launch.py`: `rviz:=true` abre RViz con los sensores y `world:=<archivo>` cambia
-el mundo. Un robot con ruedas se conduce con el teclado así:
+Opciones de `gazebo.launch.py`: `rviz:=true` abre RViz con los sensores y `world:=<nombre o archivo>`
+cambia el mundo. Un robot con ruedas se conduce con el teclado así:
 
 ```bash
 ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -p stamped:=true

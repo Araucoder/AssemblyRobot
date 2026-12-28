@@ -8,7 +8,7 @@ import MeshPart
 import Part
 
 from . import ExportURDF as Urdf
-from . import MoveItFiles, NavigationFiles, RobotCheck, SimulationFiles
+from . import MoveItFiles, NavigationFiles, RobotCheck, SimulationFiles, Worlds
 from .UtilsRobot import RobotError, sanitizeName
 
 
@@ -67,6 +67,7 @@ def exportPackage(model, options, destination, progress=None):
     allSensors = Urdf.simulatedSensors(model, options)
     navigation = NavigationFiles.NavigationSetup(model, allSensors) if options.navigation else None
     groups = MoveItFiles.planningGroups(model) if options.moveit else []
+    worlds = _selectedWorlds(options, bool(allSensors))
     folder = os.path.join(destination, options.package)
     written, meshes = [], {}
 
@@ -115,10 +116,8 @@ def exportPackage(model, options, destination, progress=None):
                 folder, "config/controllers.yaml", _controllersYaml(model, controllers), written
             )
         if sensors:
-            folders.append("worlds")
             bridge = SimulationFiles.bridgeYaml(sensors)
             _writeText(folder, "config/bridge.yaml", bridge, written)
-            _writeText(folder, "worlds/sensors.sdf", worldText("sensors"), written)
         frame = "odom" if model.drive else frame
         _writeText(folder, "rviz/gazebo.rviz", SimulationFiles.rviz(frame, sensors), written)
         _writeText(
@@ -133,9 +132,10 @@ def exportPackage(model, options, destination, progress=None):
         for path, text in {
             "config/slam.yaml": NavigationFiles.slamYaml(navigation),
             "config/nav2.yaml": NavigationFiles.nav2Yaml(navigation),
-            "worlds/rooms.sdf": worldText("rooms"),
             "rviz/navigation.rviz": NavigationFiles.rviz(navigation, sensors),
-            "launch/navigation.launch.py": NavigationFiles.launch(options.package),
+            "launch/navigation.launch.py": NavigationFiles.launch(
+                options.package, options.startWorld or "rooms"
+            ),
         }.items():
             _writeText(folder, path, text, written)
     if groups:
@@ -149,6 +149,10 @@ def exportPackage(model, options, destination, progress=None):
             "launch/moveit.launch.py": MoveItFiles.launch(model, options.package, main),
         }.items():
             _writeText(folder, path, text, written)
+    if worlds:
+        folders.append("worlds")
+    for world in worlds:
+        written += Worlds.exportWorld(world, folder, model.name, model.log)
     _writeText(folder, "package.xml", _packageXml(model, options, bool(commanded)), written)
     _writeText(folder, "CMakeLists.txt", _cmake(options, sorted(folders)), written)
     if progress:
@@ -166,9 +170,18 @@ _CONTROLLERS = {
 }  # fmt: skip
 
 
-def worldText(name):
-    boxes = {"sensors": SimulationFiles.SENSORS_WORLD, "rooms": SimulationFiles.ROOMS_WORLD}
-    return SimulationFiles.world(name, boxes[name])
+def _selectedWorlds(options, sensors):
+    """Mundos elegidos, más los que hacen falta para probar los sensores y la navegación."""
+    if options.gazebo != Urdf.GAZEBO_SIM:
+        if options.worlds:
+            raise RobotError("Los mundos solo se exportan para Gazebo Sim.")
+        return []
+    names = list(options.worlds)
+    if options.startWorld and options.startWorld not in names:
+        raise RobotError(f"El mundo inicial «{options.startWorld}» no está entre los elegidos.")
+    names += ["sensors"] if sensors else []
+    names += ["rooms"] if options.navigation else []
+    return [Worlds.findWorld(name) for name in dict.fromkeys(names)]
 
 
 def _checkOptions(model, options):
@@ -318,19 +331,43 @@ def generate_launch_description():
 '''
 
 
+_OPEN_WORLD = '''def openWorld(context):
+    """Abre el mundo elegido y añade su carpeta a las rutas donde Gazebo busca modelos."""
+    worlds = os.path.join(get_package_share_directory("PACKAGE"), "worlds")
+    world = LaunchConfiguration("world").perform(context)
+    name = world.removesuffix(".sdf")
+    for path in (
+        os.path.join(worlds, name, name + ".sdf"),
+        os.path.join(worlds, name + ".sdf"),
+        os.path.abspath(world),
+    ):
+        if os.path.isfile(path):
+            world = path
+            break
+    folder = os.path.dirname(world)
+    paths = [folder, os.path.join(folder, "models")] if folder else []
+    simulator = get_package_share_directory("ros_gz_sim")
+    return [
+        *(AppendEnvironmentVariable("GZ_SIM_RESOURCE_PATH", path) for path in paths),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(os.path.join(simulator, "launch", "gz_sim.launch.py")),
+            launch_arguments={"gz_args": ["-r ", world]}.items(),
+        ),
+    ]
+
+
+'''
+
+
 def _gazeboLaunch(model, options, main, controllers):
     sim = options.gazebo == Urdf.GAZEBO_SIM
     height = "0.0" if Urdf.isFixedToWorld(model, options) else "0.01" if model.drive else "0.1"
     sensors = Urdf.simulatedSensors(model, options)
     if sim:
         variable, simPackage, simLaunch = "GZ_SIM_RESOURCE_PATH", "ros_gz_sim", "gz_sim.launch.py"
-        arguments = (
-            'launch_arguments={"gz_args": ["-r ", LaunchConfiguration("world")]}.items(),'
-        )
         spawnPackage, spawnExecutable, nameFlag = "ros_gz_sim", "create", "-name"
     else:
         variable, simPackage, simLaunch = "GAZEBO_MODEL_PATH", "gazebo_ros", "gazebo.launch.py"
-        arguments = ""
         spawnPackage, spawnExecutable, nameFlag = "gazebo_ros", "spawn_entity.py", "-entity"
     bridge = ""
     if sensors:
@@ -364,11 +401,24 @@ def _gazeboLaunch(model, options, main, controllers):
     actions = [
         "AppendEnvironmentVariable", "DeclareLaunchArgument", "IncludeLaunchDescription",
     ]  # fmt: skip
-    world = ""
-    if sim:
-        default = 'os.path.join(share, "worlds", "sensors.sdf")' if sensors else '"empty.sdf"'
-        world = f'''        DeclareLaunchArgument("world", default_value={default}),
+    world = opener = ""
+    simulator = f'    simulator = get_package_share_directory("{simPackage}")\n'
+    start = f'''        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(os.path.join(simulator, "launch", "{simLaunch}")),
+        ),
 '''
+    if sim:
+        actions.append("OpaqueFunction")
+        default = options.startWorld or ("sensors" if sensors else "empty.sdf")
+        world = f'''        DeclareLaunchArgument(
+            "world",
+            default_value="{default}",
+            description="Nombre de un mundo de worlds/ o ruta de un archivo .sdf",
+        ),
+'''
+        start = "        OpaqueFunction(function=openWorld),\n"
+        simulator = ""
+        opener = _OPEN_WORLD.replace("PACKAGE", options.package)
     if names:
         actions.append("RegisterEventHandler")
     return f'''"""Carga el robot en Gazebo{" con ros2_control" if names else ""}."""
@@ -385,27 +435,34 @@ from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
 
-def generate_launch_description():
+{opener}def generate_launch_description():
     share = get_package_share_directory("{options.package}")
-    simulator = get_package_share_directory("{simPackage}")
-    model = os.path.join(share, "urdf", "{main}")
+{simulator}    model = os.path.join(share, "urdf", "{main}")
     description = ParameterValue(Command(["xacro ", model]), value_type=str)
 
     spawn = Node(
         package="{spawnPackage}",
         executable="{spawnExecutable}",
-        arguments=["-topic", "robot_description", "{nameFlag}", "{model.name}", "-z", "{height}"],
+        arguments=[
+            "-topic", "robot_description",
+            "{nameFlag}", "{model.name}",
+            "-x", LaunchConfiguration("x"),
+            "-y", LaunchConfiguration("y"),
+            "-z", LaunchConfiguration("z"),
+            "-Y", LaunchConfiguration("yaw"),
+        ],
     )
 
     return LaunchDescription([
 {world}        DeclareLaunchArgument("rviz", default_value="false"),
+        # Dónde aparece el robot, en metros y radianes.
+        DeclareLaunchArgument("x", default_value="0.0"),
+        DeclareLaunchArgument("y", default_value="0.0"),
+        DeclareLaunchArgument("z", default_value="{height}"),
+        DeclareLaunchArgument("yaw", default_value="0.0"),
         # Gazebo busca las mallas package:// a partir de esta carpeta.
         AppendEnvironmentVariable("{variable}", os.path.dirname(share)),
-        IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(os.path.join(simulator, "launch", "{simLaunch}")),
-            {arguments}
-        ),
-        Node(
+{start}        Node(
             package="robot_state_publisher",
             executable="robot_state_publisher",
             parameters=[{{"robot_description": description, "use_sim_time": True}}],
@@ -419,5 +476,5 @@ def generate_launch_description():
         ),
         spawn,
 {spawners}    ])
-'''.replace("            \n        ),", "        ),")
+'''
 

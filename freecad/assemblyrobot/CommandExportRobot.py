@@ -8,6 +8,7 @@ from PySide import QtCore, QtGui, QtWidgets
 
 from . import ExportPackage, ExportURDF, GuiUtils, RobotItems, RobotModel
 from .CommandJointProperties import robotJoints
+from .CommandWorlds import WorldPicker
 from .UtilsRobot import RobotError, iconPath, preferences, sanitizeName
 
 GAZEBO = [
@@ -81,6 +82,8 @@ class ExportDialog(QtWidgets.QDialog):
             self.moveit.setText("Planificación de brazos: no hay articulaciones")
         for box in (self.world, self.merge, self.selfCollide, self.navigation, self.moveit):
             form.addRow("", box)
+        self.worlds = WorldPicker()
+        form.addRow("Mundos", self.worlds)
 
         row = QtWidgets.QHBoxLayout()
         self.folder = QtWidgets.QLineEdit(pref.GetString("Folder", os.path.expanduser("~")))
@@ -130,6 +133,8 @@ class ExportDialog(QtWidgets.QDialog):
         self.selfCollide.setEnabled(hasGazebo)
         self.friction.setEnabled(hasGazebo)
         isSim = self.gazebo.currentData() == ExportURDF.GAZEBO_SIM
+        self.worlds.setEnabled(isSim)
+        self.worlds.setToolTip("" if isSim else "Elige Gazebo Sim para exportar mundos")
         for box, possible in ((self.navigation, self.canNavigate), (self.moveit, self.canPlan)):
             box.setEnabled(isSim and possible)
             box.setToolTip("" if isSim else "Elige Gazebo Sim para activarla")
@@ -157,6 +162,8 @@ class ExportDialog(QtWidgets.QDialog):
         pref.SetBool("MergeRigid", self.merge.isChecked())
         pref.SetBool("SelfCollide", self.selfCollide.isChecked())
         pref.SetString("Folder", self.folder.text())
+        if self.worlds.isEnabled():
+            self.worlds.save()
         super().accept()
 
     def options(self):
@@ -170,6 +177,8 @@ class ExportDialog(QtWidgets.QDialog):
             friction=self.friction.value(),
             navigation=self.navigation.isEnabled() and self.navigation.isChecked(),
             moveit=self.moveit.isEnabled() and self.moveit.isChecked(),
+            worlds=self.worlds.names() if self.worlds.isEnabled() else [],
+            startWorld=self.worlds.start.currentData() if self.worlds.isEnabled() else "",
         )
 
 

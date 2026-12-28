@@ -34,6 +34,7 @@ class AssemblyRobotWorkbench(Gui.Workbench):
         from . import CommandJointProperties  # noqa: F401
         from . import CommandPrepareRobot  # noqa: F401
         from . import CommandRobotItems  # noqa: F401
+        from . import CommandWorlds  # noqa: F401
 
         Gui.addLanguagePath(":/translations")
         Gui.addIconPath(":/icons")
@@ -85,6 +86,7 @@ class AssemblyRobotWorkbench(Gui.Workbench):
             "Std_MassProperties",
             "AssemblyRobot_Analyze",
             "Separator",
+            "AssemblyRobot_Worlds",
             "AssemblyRobot_ExportURDF",
             "AssemblyRobot_ExportXacro",
         ]

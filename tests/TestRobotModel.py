@@ -9,6 +9,7 @@ import math
 import os
 import tempfile
 import unittest
+from unittest import mock
 import xml.etree.ElementTree as ET
 
 import FreeCAD as App
@@ -19,7 +20,7 @@ from helpers import (
 
 from freecad.assemblyrobot import (
     ExportPackage, ExportURDF, MassProperties, MoveItFiles, NavigationFiles, RobotCheck,
-    RobotItems, RobotModel,
+    RobotItems, RobotModel, Worlds,
 )  # fmt: skip
 from freecad.assemblyrobot import JointRobotProperties as Settings
 from freecad.assemblyrobot.UtilsRobot import RobotError
@@ -713,3 +714,143 @@ class TestMoveIt(Base):
         RobotItems.createDrive(assembly, joints[:1], joints[1:])
         with self.assertRaises(RobotError):
             MoveItFiles.planningGroups(RobotModel.buildRobot(assembly))
+
+
+def writeFile(folder, path, text):
+    full = os.path.join(folder, *path.split("/"))
+    os.makedirs(os.path.dirname(full), exist_ok=True)
+    with open(full, "w", encoding="utf-8") as file:
+        file.write(text)
+    return full
+
+
+WORLD = """<?xml version="1.0"?>
+<!-- gz topic -t /a --once --->
+<sdf version="1.9" xmlns:gz="http://gazebosim.org/schema"><world name="nave">
+  <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+  <include><uri>model://sun</uri></include>
+  <include><uri>model://estante</uri><pose>1 0 0 0 0 0</pose></include>
+  <include><uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Cone</uri></include>
+  <model name="pared" gz:marca="1"><link name="l"><visual name="v">
+    <geometry><mesh><uri>meshes/pared.obj</uri></mesh></geometry>
+    <material><pbr><metal><albedo_map>file://../texturas/ladrillo.png</albedo_map></metal></pbr></material>
+  </visual><collision name="c">
+    <geometry><plane><normal>0 0 1</normal></plane></geometry></collision></link></model>
+  <model name="viejo"><plugin filename="gz_ros2_control-system" name="x"/></model>
+  <include><uri>file://<urdf-string></uri><name>otro</name></include>
+  <include><uri>model://perdido</uri></include>
+</world></sdf>"""
+
+
+class TestWorlds(Base):
+    def setUp(self):
+        super().setUp()
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.folder = temporary.name
+        self.library = os.path.join(self.folder, "biblioteca")
+        patch = mock.patch.object(Worlds, "libraryFolder", lambda: self.library)
+        patch.start()
+        self.addCleanup(patch.stop)
+        source = os.path.join(self.folder, "paquete")
+        self.file = writeFile(source, "worlds/Nave Uno.sdf", WORLD)
+        writeFile(source, "worlds/meshes/pared.obj", "mtllib pared.mtl\n")
+        writeFile(source, "worlds/meshes/pared.mtl", "newmtl a\nmap_Kd color.png\n")
+        writeFile(source, "worlds/meshes/color.png", "c")
+        writeFile(source, "texturas/ladrillo.png", "t")
+        writeFile(source, "models/estante/model.config", "<model/>")
+        writeFile(
+            source,
+            "models/estante/model.sdf",
+            '<sdf version="1.9"><model name="e"><include><uri>model://balda</uri></include>'
+            "</model></sdf>",
+        )
+        writeFile(source, "models/balda/model.sdf", '<sdf version="1.9"><model name="b"/></sdf>')
+
+    def names(self):
+        return [w.name for w in Worlds.listWorlds()]
+
+    def test_import_copies_what_the_world_uses(self):
+        self.assertEqual(self.names(), ["rooms", "sensors"])
+        world, copy = Worlds.importWorld(self.file)
+        self.assertEqual(self.names(), ["rooms", "sensors", "nave_uno"])
+        self.assertEqual(copy.missing, ["model://perdido"])
+        self.assertEqual(len(copy.online), 1)
+        self.assertEqual(len(copy.notes), 2)
+        for path in (
+            "nave_uno.sdf", "meshes/pared.obj", "meshes/pared.mtl", "meshes/color.png",
+            "resources/ladrillo/ladrillo.png", "models/estante/model.sdf", "models/balda/model.sdf",
+        ):  # fmt: skip
+            self.assertTrue(os.path.isfile(os.path.join(world.folder, *path.split("/"))), path)
+        with open(world.file, encoding="utf-8") as file:
+            text = file.read()
+        self.assertIn('gz:marca="1"', text)
+        self.assertIn("<albedo_map>resources/ladrillo/ladrillo.png</albedo_map>", text)
+        self.assertIn('<light type="directional" name="sun">', text)
+        self.assertNotIn("viejo", text)
+        # La copia tiene que valerse sola, sin mirar en el origen.
+        self.assertEqual(Worlds.inspect(world).missing, ["model://perdido"])
+
+    @unittest.skipUnless(os.name == "nt", "rutas de WSL")
+    def test_wsl_paths(self):
+        path = os.path.abspath(self.file).replace("\\", "/")
+        self.assertEqual(
+            Worlds._localPath(f"/mnt/{path[0].lower()}{path[2:]}", "C:/x.sdf"),
+            os.path.abspath(self.file),
+        )
+        self.assertIsNone(Worlds._localPath("/home/nadie/x.dae", "C:/x.sdf"))
+
+    def test_library_names(self):
+        first, _ = Worlds.importWorld(self.file)
+        second, _ = Worlds.importWorld(self.file)
+        self.assertEqual((first.name, second.name), ("nave_uno", "nave_uno_2"))
+        self.assertRaises(RobotError, Worlds.renameWorld, second, "nave uno")
+        self.assertRaises(RobotError, Worlds.renameWorld, second, "rooms")
+        self.assertRaises(RobotError, Worlds.importWorld, first.file)
+        self.assertRaises(RobotError, Worlds.removeWorld, Worlds.listWorlds()[0])
+        Worlds.renameWorld(second, "Almacén")
+        self.assertEqual(self.names()[2:], ["almacen", "nave_uno"])
+        # Copiados a mano: carpeta con nombre libre, archivo suelto y carpetas que no son mundos.
+        text = Worlds.builtinText("rooms")
+        writeFile(self.library, "Mi Casa/plano.world", text)
+        writeFile(self.library, "Mi Casa/model.sdf", '<sdf version="1.9"><model name="m"/></sdf>')
+        writeFile(self.library, "rooms.sdf", text)
+        writeFile(self.library, "otros/notas.txt", "")
+        self.assertEqual(self.names()[2:], ["almacen", "mi_casa", "nave_uno", "rooms_2"])
+        self.assertTrue(Worlds.findWorld("mi_casa").file.endswith("plano.world"))
+
+    def test_bad_files_are_rejected(self):
+        for text in ("no es xml", "<robot/>", '<sdf version="1.9"><model name="m"/></sdf>'):
+            path = writeFile(self.folder, "malo.sdf", text)
+            self.assertRaises(RobotError, Worlds.importWorld, path)
+        self.assertEqual([f for f in os.listdir(self.library)], [])
+
+    def test_export_selected_worlds(self):
+        Worlds.importWorld(self.file)
+        base, a, _ = self.parts()
+        addJoint(self.group, "Revolute", base, a, plc(0, 0, 20), label="Giro")
+        model = self.build()
+        model.computeMasses()
+
+        def export(**options):
+            options = ExportURDF.ExportOptions(**options)
+            return ExportPackage.exportPackage(model, options, self.folder)
+
+        names = ["nave_uno", "rooms"]
+        path, written = export(gazebo="gz", worlds=names, startWorld="nave_uno")
+        self.assertIn("worlds/nave_uno/models/balda/model.sdf", written)
+        self.assertIn("worlds/rooms.sdf", written)
+        self.assertNotIn("worlds/sensors.sdf", written)
+        self.assertTrue(any("perdido" in text for _, text in model.messages))
+        world = ET.parse(os.path.join(path, "worlds", "nave_uno", "nave_uno.sdf")).find("world")
+        plugins = [p.get("name").split("::")[-1] for p in world.findall("plugin")]
+        self.assertEqual(sorted(plugins), sorted(name for name, _, _ in Worlds._SYSTEMS))
+        with open(os.path.join(path, "launch", "gazebo.launch.py"), encoding="utf-8") as file:
+            launch = file.read()
+        compile(launch, "gazebo.launch.py", "exec")
+        self.assertIn('default_value="nave_uno"', launch)
+        with open(os.path.join(path, "CMakeLists.txt"), encoding="utf-8") as file:
+            self.assertIn(" worlds", file.read())
+        self.assertRaises(RobotError, export, gazebo="none", worlds=names)
+        self.assertRaises(RobotError, export, gazebo="gz", startWorld="rooms")
+        self.assertRaises(RobotError, export, gazebo="gz", worlds=["borrado"])

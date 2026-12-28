@@ -49,6 +49,8 @@ class ExportOptions:
         self.angularDeflection = 15.0  # grados
         self.navigation = False  # SLAM y Nav2
         self.moveit = False
+        self.worlds = []  # nombres de la biblioteca de mundos
+        self.startWorld = ""  # el que se abre por defecto; vacío, según el robot
         self.package = ""
         for key, value in kwargs.items():
             if not hasattr(self, key):

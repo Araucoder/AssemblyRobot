@@ -371,7 +371,7 @@ def rviz(setup, sensors):
     return SimulationFiles.rviz("map", sensors, extra, tools, distance=6)
 
 
-def launch(package):
+def launch(package, world):
     return f'''"""Navegación autónoma en Gazebo.
 
 Sin `map`, el robot hace el mapa mientras se mueve (slam_toolbox). Con `map:=<archivo.yaml>` se
@@ -424,7 +424,9 @@ def generate_launch_description():
         DeclareLaunchArgument("map", default_value="", description="Mapa guardado (.yaml)"),
         DeclareLaunchArgument("rviz", default_value="true"),
         DeclareLaunchArgument(
-            "world", default_value=os.path.join(share, "worlds", "rooms.sdf")
+            "world",
+            default_value="{world}",
+            description="Nombre de un mundo de worlds/ o ruta de un archivo .sdf",
         ),
         GroupAction([
             IncludeLaunchDescription(

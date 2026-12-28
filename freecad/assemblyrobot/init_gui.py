@@ -32,10 +32,7 @@ class AssemblyRobotWorkbench(Gui.Workbench):
         from . import CommandAnalyzeRobot  # noqa: F401
         from . import CommandExportRobot  # noqa: F401
         from . import CommandJointProperties  # noqa: F401
-<<<<<<< HEAD
         from . import CommandPrepareRobot  # noqa: F401
-=======
->>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
         from . import CommandRobotItems  # noqa: F401
 
         Gui.addLanguagePath(":/translations")
@@ -76,21 +73,14 @@ class AssemblyRobotWorkbench(Gui.Workbench):
             "Assembly_CreateJointGearBelt",
         ]
         robot = [
-<<<<<<< HEAD
             "AssemblyRobot_Prepare",
             "Separator",
-=======
->>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
             "AssemblyRobot_JointProperties",
             "AssemblyRobot_DiffDrive",
             "AssemblyRobot_AddSensor",
             "AssemblyRobot_AddFrame",
-<<<<<<< HEAD
             "AssemblyRobot_AddMass",
             "AssemblyRobot_PartProperties",
-=======
-            "AssemblyRobot_Friction",
->>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
             "Separator",
             "Std_MassProperties",
             "AssemblyRobot_Analyze",

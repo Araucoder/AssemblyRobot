@@ -62,10 +62,7 @@ def driveYaml(drive):
         f"    right_wheel_names: {names(drive.right)}",
         f"    wheel_radius: {drive.radius / 1000:.6f}",
         f"    wheel_separation: {drive.separation / 1000:.6f}",
-<<<<<<< HEAD
         f"    wheel_separation_multiplier: {drive.turnCorrection:.6f}",
-=======
->>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
         "    odom_frame_id: odom",
         f"    base_frame_id: {FOOTPRINT}",
         "    enable_odom_tf: true",
@@ -93,7 +90,6 @@ def _box(name, pose, size, color):
 """
 
 
-<<<<<<< HEAD
 def world(name, boxes):
     """Mundo de Gazebo con suelo, luz y cajas fijas: [(nombre, pose, tamaño, color)].
 
@@ -103,12 +99,6 @@ def world(name, boxes):
     return f"""<?xml version="1.0"?>
 <sdf version="1.9">
   <world name="{name}">
-=======
-# El mundo vacío de Gazebo no carga los sistemas de sensores ni tiene nada que detectar.
-WORLD = f"""<?xml version="1.0"?>
-<sdf version="1.9">
-  <world name="sensors">
->>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
     <physics name="1ms" type="ignored">
       <max_step_size>0.001</max_step_size>
       <real_time_factor>1.0</real_time_factor>
@@ -140,7 +130,6 @@ WORLD = f"""<?xml version="1.0"?>
         </visual>
       </link>
     </model>
-<<<<<<< HEAD
 {models}  </world>
 </sdf>
 """
@@ -164,15 +153,6 @@ ROOMS_WORLD = [
     ("column", "0.4 1.2 0.4 0 0 0", "0.25 0.25 0.8", _RED),
 ]
 
-=======
-{_box("wall_front", "3 0 0.5 0 0 0", "0.1 6 1", "0.7 0.4 0.2 1")}\
-{_box("wall_left", "0 3 0.5 0 0 0", "6 0.1 1", "0.3 0.5 0.7 1")}\
-{_box("box", "1.8 -1.2 0.4 0 0 0.4", "0.5 0.5 0.8", "0.8 0.2 0.2 1")}\
-  </world>
-</sdf>
-"""
-
->>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
 _RVIZ_DISPLAYS = {
     "sensor_msgs/msg/LaserScan": "LaserScan",
     "sensor_msgs/msg/Image": "Image",
@@ -180,7 +160,6 @@ _RVIZ_DISPLAYS = {
 }
 
 
-<<<<<<< HEAD
 def rviz(fixedFrame, sensors, extra="", tools="", model=True, distance=2):
     """Configuración de RViz. `extra` y `tools` añaden visualizaciones y herramientas."""
     robot = """    - Class: rviz_default_plugins/RobotModel
@@ -190,10 +169,6 @@ def rviz(fixedFrame, sensors, extra="", tools="", model=True, distance=2):
       Enabled: true
       Name: RobotModel
 """ if model else ""
-=======
-def rviz(fixedFrame, sensors):
-    extra = ""
->>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
     for frame in sensors:
         for topic, ros, _ in sensorTopics(frame):
             if ros not in _RVIZ_DISPLAYS or topic.endswith("depth_image"):
@@ -211,34 +186,17 @@ def rviz(fixedFrame, sensors):
     - Class: rviz_default_plugins/Grid
       Enabled: true
       Name: Grid
-<<<<<<< HEAD
 {robot}    - Class: rviz_default_plugins/TF
-=======
-    - Class: rviz_default_plugins/RobotModel
-      Description Source: Topic
-      Description Topic:
-        Value: /robot_description
-      Enabled: true
-      Name: RobotModel
-    - Class: rviz_default_plugins/TF
->>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
       Enabled: false
       Name: TF
 {extra}  Global Options:
     Fixed Frame: {fixedFrame}
   Tools:
     - Class: rviz_default_plugins/MoveCamera
-<<<<<<< HEAD
 {tools}  Views:
     Current:
       Class: rviz_default_plugins/Orbit
       Distance: {distance}
-=======
-  Views:
-    Current:
-      Class: rviz_default_plugins/Orbit
-      Distance: 2
->>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
       Pitch: 0.5
       Yaw: 0.8
 """

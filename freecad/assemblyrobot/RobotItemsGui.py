@@ -11,10 +11,7 @@ ICONS = {
     "Camera": "AssemblyRobot_AddSensor",
     "DepthCamera": "AssemblyRobot_AddSensor",
     "Imu": "AssemblyRobot_AddSensor",
-<<<<<<< HEAD
     "Mass": "AssemblyRobot_AddMass",
-=======
->>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
     "DiffDrive": "AssemblyRobot_DiffDrive",
 }
 

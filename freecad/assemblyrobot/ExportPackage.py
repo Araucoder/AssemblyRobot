@@ -8,11 +8,7 @@ import MeshPart
 import Part
 
 from . import ExportURDF as Urdf
-<<<<<<< HEAD
 from . import MoveItFiles, NavigationFiles, RobotCheck, SimulationFiles
-=======
-from . import SimulationFiles
->>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
 from .UtilsRobot import RobotError, sanitizeName
 
 
@@ -67,13 +63,10 @@ def exportPackage(model, options, destination, progress=None):
     if not options.package:
         options.package = packageName(model.name)
     _checkOptions(model, options)
-<<<<<<< HEAD
     # Antes de escribir nada, por si falta algo en el robot.
     allSensors = Urdf.simulatedSensors(model, options)
     navigation = NavigationFiles.NavigationSetup(model, allSensors) if options.navigation else None
     groups = MoveItFiles.planningGroups(model) if options.moveit else []
-=======
->>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
     folder = os.path.join(destination, options.package)
     written, meshes = [], {}
 
@@ -91,16 +84,10 @@ def exportPackage(model, options, destination, progress=None):
             _writeMesh(folder, path, leaves, link.frame, options, written)
             visual.append((path, color))
         meshes[link] = {"visual": visual, "collision": None}
-<<<<<<< HEAD
         solid = Urdf.collisionMeshLeaves(model, options, link)
         if solid:
             path = f"collision/{link.name}.stl"
             _writeMesh(folder, path, solid, link.frame, options, written)
-=======
-        if Urdf.usesCollisionMesh(model, options, link):
-            path = f"collision/{link.name}.stl"
-            _writeMesh(folder, path, link.leaves, link.frame, options, written)
->>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
             meshes[link]["collision"] = path
 
     if options.xacro:
@@ -131,11 +118,7 @@ def exportPackage(model, options, destination, progress=None):
             folders.append("worlds")
             bridge = SimulationFiles.bridgeYaml(sensors)
             _writeText(folder, "config/bridge.yaml", bridge, written)
-<<<<<<< HEAD
             _writeText(folder, "worlds/sensors.sdf", worldText("sensors"), written)
-=======
-            _writeText(folder, "worlds/sensors.sdf", SimulationFiles.WORLD, written)
->>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
         frame = "odom" if model.drive else frame
         _writeText(folder, "rviz/gazebo.rviz", SimulationFiles.rviz(frame, sensors), written)
         _writeText(
@@ -144,7 +127,6 @@ def exportPackage(model, options, destination, progress=None):
             _gazeboLaunch(model, options, main, _controllerNames(model, controllers)),
             written,
         )
-<<<<<<< HEAD
     if navigation:
         for title, detail in RobotCheck.lidarFloorWarnings(model):
             model.log("aviso", f"{title}. {detail}")
@@ -167,8 +149,6 @@ def exportPackage(model, options, destination, progress=None):
             "launch/moveit.launch.py": MoveItFiles.launch(model, options.package, main),
         }.items():
             _writeText(folder, path, text, written)
-=======
->>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
     _writeText(folder, "package.xml", _packageXml(model, options, bool(commanded)), written)
     _writeText(folder, "CMakeLists.txt", _cmake(options, sorted(folders)), written)
     if progress:
@@ -186,7 +166,6 @@ _CONTROLLERS = {
 }  # fmt: skip
 
 
-<<<<<<< HEAD
 def worldText(name):
     boxes = {"sensors": SimulationFiles.SENSORS_WORLD, "rooms": SimulationFiles.ROOMS_WORLD}
     return SimulationFiles.world(name, boxes[name])
@@ -195,9 +174,6 @@ def worldText(name):
 def _checkOptions(model, options):
     if (options.navigation or options.moveit) and options.gazebo != Urdf.GAZEBO_SIM:
         raise RobotError("La navegación y MoveIt necesitan Gazebo Sim.")
-=======
-def _checkOptions(model, options):
->>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
     if model.drive and options.collision == "none" and options.gazebo != Urdf.GAZEBO_NONE:
         raise RobotError("Un robot con ruedas necesita colisiones para apoyarse en el suelo.")
     if options.gazebo == Urdf.GAZEBO_CLASSIC and any(f.isSensor for f in model.frames):
@@ -247,11 +223,8 @@ def _controllersYaml(model, controllers):
                 "    state_interfaces:",
                 "      - position",
                 "      - velocity",
-<<<<<<< HEAD
                 # Permite mover solo el brazo o solo la pinza, como hace MoveIt.
                 "    allow_partial_joints_goal: true",
-=======
->>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
             ]
     return "\n".join(lines) + "\n"
 
@@ -271,13 +244,10 @@ def _packageXml(model, options, control):
             depends.append(kind.split("/")[0])
         if model.drive:
             depends.append("diff_drive_controller")
-<<<<<<< HEAD
     if options.navigation:
         depends += NavigationFiles.DEPENDS
     if options.moveit:
         depends += MoveItFiles.DEPENDS
-=======
->>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
     items = "\n".join(f"  <exec_depend>{d}</exec_depend>" for d in sorted(set(depends)))
     return f"""<?xml version="1.0"?>
 <package format="3">

@@ -14,10 +14,7 @@ LIDAR = "Lidar"
 CAMERA = "Camera"
 DEPTH_CAMERA = "DepthCamera"
 IMU = "Imu"
-<<<<<<< HEAD
 MASS = "Mass"
-=======
->>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
 
 KIND_LABELS = {
     FRAME: "Marco de referencia",
@@ -25,10 +22,7 @@ KIND_LABELS = {
     CAMERA: "Cámara",
     DEPTH_CAMERA: "Cámara de profundidad",
     IMU: "IMU",
-<<<<<<< HEAD
     MASS: "Masa añadida",
-=======
->>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
 }
 DEFAULT_NAMES = {
     FRAME: "tool0",
@@ -36,7 +30,6 @@ DEFAULT_NAMES = {
     CAMERA: "camera",
     DEPTH_CAMERA: "depth_camera",
     IMU: "imu",
-<<<<<<< HEAD
     MASS: "bateria",
 }
 FRICTION_PROPERTY = "RobotContactFriction"
@@ -50,10 +43,6 @@ COLLISION_LABELS = {
     "sphere": "Esfera",
     "none": "Ninguna",
 }
-=======
-}
-FRICTION_PROPERTY = "RobotContactFriction"
->>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
 
 # nombre, tipo, valor inicial, descripción
 _COMMON = [("UpdateRate", "App::PropertyFloat", 30.0, "Lecturas por segundo (Hz)")]
@@ -92,7 +81,6 @@ SENSOR_PROPERTIES = {
         ("Topic", "App::PropertyString", "imu", "Tópico de ROS 2"),
         ("UpdateRate", "App::PropertyFloat", 100.0, "Lecturas por segundo (Hz)"),
     ],
-<<<<<<< HEAD
     MASS: [
         ("Mass", "App::PropertyFloat", 100.0, "Masa del elemento (g)"),
         ("SizeX", "App::PropertyLength", 0.0, "Largo en X (0: masa puntual)"),
@@ -106,12 +94,6 @@ DRIVE_PROPERTIES = [
     ("WheelSeparation", "App::PropertyLength", 0.0, "Separación (0: medida en el modelo)"),
     ("TurnCorrection", "App::PropertyFloat", 1.0,
      "Giro que indica /odom dividido por el giro real (1: sin corregir)"),
-=======
-}
-DRIVE_PROPERTIES = [
-    ("WheelRadius", "App::PropertyLength", 0.0, "Radio de rueda (0: medido en el modelo)"),
-    ("WheelSeparation", "App::PropertyLength", 0.0, "Separación (0: medida en el modelo)"),
->>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
     ("MaxLinearVelocity", "App::PropertyFloat", 0.5, "Velocidad máxima de avance (m/s)"),
     ("MaxAngularVelocity", "App::PropertyFloat", 2.0, "Velocidad máxima de giro (rad/s)"),
     ("MaxLinearAcceleration", "App::PropertyFloat", 1.0, "Aceleración máxima (m/s²)"),
@@ -178,12 +160,9 @@ class RobotDrive:
             )
         _addProperties(obj, DRIVE_PROPERTIES, "Tracción")
 
-<<<<<<< HEAD
     def onDocumentRestored(self, obj):
         _addProperties(obj, DRIVE_PROPERTIES, "Tracción")
 
-=======
->>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
     def execute(self, _obj):
         pass
 
@@ -256,7 +235,6 @@ def createDrive(assembly, left, right):
     return obj
 
 
-<<<<<<< HEAD
 def _setOptional(component, name, kind, value, text):
     """Guarda un dato propio de una pieza. Con None lo quita."""
     if value is None:
@@ -268,15 +246,12 @@ def _setOptional(component, name, kind, value, text):
     setattr(component, name, value)
 
 
-=======
->>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
 def contactFriction(component):
     """Fricción propia de una pieza, o None si usa la general."""
     return getattr(component, FRICTION_PROPERTY, None)
 
 
 def setContactFriction(component, value):
-<<<<<<< HEAD
     text = "Coeficiente de fricción en Gazebo"
     _setOptional(component, FRICTION_PROPERTY, "App::PropertyFloat", value, text)
 
@@ -300,14 +275,3 @@ def collisionShape(component):
 def setCollisionShape(component, value):
     text = "Forma de colisión: " + ", ".join(COLLISION_LABELS)
     _setOptional(component, COLLISION_PROPERTY, "App::PropertyString", value, text)
-=======
-    if value is None:
-        if hasattr(component, FRICTION_PROPERTY):
-            component.removeProperty(FRICTION_PROPERTY)
-        return
-    if not hasattr(component, FRICTION_PROPERTY):
-        component.addProperty(
-            "App::PropertyFloat", FRICTION_PROPERTY, "Robot", "Coeficiente de fricción en Gazebo"
-        )
-    setattr(component, FRICTION_PROPERTY, value)
->>>>>>> d83ae4922c55531dde911bfe2dbfaf16b929767e
